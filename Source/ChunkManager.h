@@ -434,7 +434,7 @@ public:
      * @brief Полная остановка и очистка ресурсов (только для деструктора)
      *
      * @par Механизм:
-     * 1. Сбрасывает флаг _running → воркеры завершают текущие задачи и выходят
+     * 1. Отменяет ожидающие задачи; воркеры завершают текущие задачи и выходят
      * 2. Ожидает join() всех потоков генерации
      * 3. Очищает все очереди и хеш-таблицы чанков
      * 4. Вызывает _onUnload для всех активных визуальных нод
@@ -712,8 +712,11 @@ private:
      * Заменяет std::deque на std::priority_queue, чтобы ближние к игроку чанки
      * обрабатывались воркерами в первую очередь, даже при добавлении в разное время.
      */
+    friend struct ChunkManagerTestAccess;  ///< Доступ тестов к очереди без запуска графики.
     struct TaskQueue
     {
+        /// @brief Политика завершения очереди.
+        enum class StopMode { Drain, Cancel };
         /**
          * @brief Элемент очереди с явным приоритетом
          * @note priority_queue по умолчанию вытаскивает МАКСИМАЛЬНЫЙ элемент.
@@ -748,7 +751,7 @@ private:
         bool push(const ChunkKey& k, int priority)
         {
             std::lock_guard<std::mutex> lk(mtx);
-            if (genCount >= maxSize)
+            if (stop || genCount >= maxSize)
                 return false;  ///< Очередь генерации полна → сигнализируем вызывающему коду
             queue.push({k, priority * 2, nullptr});
             ++genCount;
@@ -764,6 +767,8 @@ private:
         void pushMesh(std::shared_ptr<MeshJob> job, const ChunkKey& k, int priority)
         {
             std::lock_guard<std::mutex> lk(mtx);
+            if (stop)
+                return;
             queue.push({k, priority * 2 - 1, std::move(job)});
             cv.notify_one();
         }
@@ -787,12 +792,20 @@ private:
             return true;
         }
 
-        /// @brief Сигнал остановки всем воркерам
-        void signalStop()
+        /// @brief Остановить приём задач и разбудить воркеры.
+        /// @note Drain обрабатывает очередь до конца. Cancel удаляет ожидающие задачи,
+        ///       уже извлечённые задачи завершаются обычным образом.
+        void signalStop(StopMode mode)
         {
             {
                 std::lock_guard<std::mutex> lk(mtx);
                 stop = true;
+                if (mode == StopMode::Cancel)
+                {
+                    while (!queue.empty())
+                        queue.pop();
+                    genCount = 0;
+                }
             }
             cv.notify_all();  ///< Пробуждаем ВСЕ воркеры для проверки флага stop
         }

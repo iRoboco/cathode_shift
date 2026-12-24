@@ -136,12 +136,13 @@ void ChunkManager::shutdown()
 
     // Останавливаем воркеры
     _running.store(false, std::memory_order_release);
-    _genQueue.signalStop();
+    _genQueue.signalStop(TaskQueue::StopMode::Cancel);
 
     for (auto& t : _workers)
         if (t.joinable())
             t.join();
     _workers.clear();
+    _genQueue.clearAndReset();
 
     // Очищаем очереди
     {
@@ -190,10 +191,8 @@ void ChunkManager::pause()
     _paused = true;
 
     // Шаг 1: Останавливаем приём новых задач в очередь генерации.
-    // Воркеры завершат текущую генерацию чанка и выйдут из pop()
-    // с false (т.к. stop=true). Это гарантирует, что ни один чанк
-    // не останется в «наполовину сгенерированном» состоянии.
-    _genQueue.signalStop();
+    // Воркеры завершат текущие и ожидающие задачи, затем выйдут из pop().
+    _genQueue.signalStop(TaskQueue::StopMode::Drain);
 
     // Шаг 2: Дожидаемся завершения всех воркеров.
     // Это БЛОКИРУЮЩИЙ вызов, но при сворачивании приложения

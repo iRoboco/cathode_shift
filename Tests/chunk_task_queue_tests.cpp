@@ -1,0 +1,51 @@
+#include "doctest.h"
+#include "ChunkManager.h"
+#include <future>
+
+// Проверяем очередь без создания нод и графического контекста Axmol.
+struct ChunkManagerTestAccess
+{
+    using TaskQueue = ChunkManager::TaskQueue;
+};
+
+using TaskQueue = ChunkManagerTestAccess::TaskQueue;
+
+TEST_CASE("TaskQueue: Drain завершает ожидающие задачи по приоритету")
+{
+    TaskQueue queue;
+    CHECK(queue.push({1, 0, 0}, 3));
+    CHECK(queue.push({2, 0, 0}, 1));
+    queue.signalStop(TaskQueue::StopMode::Drain);
+    CHECK_FALSE(queue.push({3, 0, 0}, 0));
+    TaskQueue::Item item;
+    REQUIRE(queue.pop(item));
+    CHECK(item.key.x == 2);
+    REQUIRE(queue.pop(item));
+    CHECK(item.key.x == 1);
+    CHECK_FALSE(queue.pop(item));
+}
+
+TEST_CASE("TaskQueue: Cancel удаляет ожидающие задачи и допускает сброс")
+{
+    TaskQueue queue;
+    REQUIRE(queue.push({1, 0, 0}, 0));
+    queue.signalStop(TaskQueue::StopMode::Cancel);
+    TaskQueue::Item item;
+    CHECK_FALSE(queue.pop(item));
+    CHECK_FALSE(queue.push({2, 0, 0}, 0));
+    queue.clearAndReset();
+    REQUIRE(queue.push({3, 0, 0}, 0));
+    REQUIRE(queue.pop(item));
+    CHECK(item.key.x == 3);
+}
+
+TEST_CASE("TaskQueue: остановка пробуждает ожидающего воркера")
+{
+    TaskQueue queue;
+    auto worker = std::async(std::launch::async, [&] {
+        TaskQueue::Item item;
+        return queue.pop(item);
+    });
+    queue.signalStop(TaskQueue::StopMode::Cancel);
+    CHECK_FALSE(worker.get());
+}
