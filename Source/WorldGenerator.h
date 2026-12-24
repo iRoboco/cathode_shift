@@ -1,5 +1,5 @@
 #pragma once
-#include "ChunkManager.h"   // BlockId, ChunkData, CHUNK_SIZE_*, BLOCK_*
+#include "VoxelData.h"      // BlockId, ChunkData, CHUNK_SIZE_*, BLOCK_*
 #include "PerlinNoise.hpp"  // siv::PerlinNoise
 
 #include <algorithm>
@@ -29,7 +29,7 @@ constexpr int SEA_LEVEL = 38;
 inline void generate(ChunkData& chunk)
 {
     const ChunkKey& key = chunk.getKey();
-    auto basePos        = ChunkManager::chunkToWorld(key);
+    auto basePos        = voxel::chunkToWorld(key);
 
     thread_local siv::PerlinNoise perlin(42);       // рельеф + крупный «биомный» сдвиг
     thread_local siv::PerlinNoise rockNoise(137);   // каменные выступы
