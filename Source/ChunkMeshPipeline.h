@@ -1,0 +1,39 @@
+#pragma once
+
+#include "Biome.h"
+#include "ChunkMeshBuilder.h"
+#include <atomic>
+#include <memory>
+
+// =========================================================================
+//  MeshJob — задача фоновой сборки меша
+// =========================================================================
+//  Воркер работает ТОЛЬКО со снимком (копии ChunkData), а не с живыми данными
+//  _chunks: главный поток вправе менять блоки и выгружать соседей, пока задача
+//  в очереди/выполняется. Результат — CPU-массивы; GPU-объекты (ax::Mesh, ноды)
+//  создаются исключительно в главном потоке в processMeshResults().
+struct MeshJob
+{
+    ChunkKey key{};
+    bool voronoi = false;
+    biome::BiomeConfig biomes{};  ///< Копия конфига биомов на момент постановки задачи
+
+    // Вход: снимок чанка и 4 соседей по X/Z (nullptr — сосед не загружен → воздух)
+    std::unique_ptr<ChunkData> self;
+    std::unique_ptr<ChunkData> nbX0, nbX1, nbZ0, nbZ1;
+
+    std::atomic<bool> cancelled{false};  ///< Выставляется главным потоком (выгрузка/пересоздание чанка)
+
+    // Выход (пишет воркер, читает главный поток после передачи через _meshDone под мьютексом)
+    bool built     = false;  ///< Есть геометрия
+    bool truncated = false;  ///< Воронои-меш усечён по kMaxVertices
+    std::vector<float> vertices;             ///< Воронои-путь: интерливинг pos3+normal3+uv2+jelly2
+    std::vector<ChunkVertex> cubeVerts;      ///< Кубический путь
+    ax::IndexArray indices;
+};
+
+namespace chunkmesh
+{
+/// @brief Строит CPU-геометрию по снимкам чанков. Вызывается одним воркером.
+void runMeshJob(MeshJob& job);
+}  // namespace chunkmesh

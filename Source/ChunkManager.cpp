@@ -1,5 +1,6 @@
 #include "ChunkManager.h"
 #include "ChunkMeshBuilder.h"
+#include "ChunkMeshPipeline.h"
 #include "VoronoiMeshBuilder.h"
 #include "TextureFactory.h"
 #include "PerlinNoise.hpp"
@@ -9,58 +10,6 @@
 #include <atomic>
 #include <climits>
 #include <stdexcept>
-
-// =========================================================================
-//  MeshJob — задача фоновой сборки меша
-// =========================================================================
-//  Воркер работает ТОЛЬКО со снимком (копии ChunkData), а не с живыми данными
-//  _chunks: главный поток вправе менять блоки и выгружать соседей, пока задача
-//  в очереди/выполняется. Результат — CPU-массивы; GPU-объекты (ax::Mesh, ноды)
-//  создаются исключительно в главном потоке в processMeshResults().
-struct MeshJob
-{
-    ChunkKey key{};
-    bool voronoi = false;
-    biome::BiomeConfig biomes{};  ///< Копия конфига биомов на момент постановки задачи
-
-    // Вход: снимок чанка и 4 соседей по X/Z (nullptr — сосед не загружен → воздух)
-    std::unique_ptr<ChunkData> self;
-    std::unique_ptr<ChunkData> nbX0, nbX1, nbZ0, nbZ1;
-
-    std::atomic<bool> cancelled{false};  ///< Выставляется главным потоком (выгрузка/пересоздание чанка)
-
-    // Выход (пишет воркер, читает главный поток после передачи через _meshDone под мьютексом)
-    bool built     = false;  ///< Есть геометрия
-    bool truncated = false;  ///< Воронои-меш усечён по kMaxVertices
-    std::vector<float> vertices;             ///< Воронои-путь: интерливинг pos3+normal3+uv2+jelly2
-    std::vector<ChunkVertex> cubeVerts;      ///< Кубический путь
-    ax::IndexArray indices;
-};
-
-namespace
-{
-/// Выполняется в воркере. Не трогает ничего, кроме полей задачи.
-void runMeshJob(MeshJob& j)
-{
-    if (j.cancelled.load(std::memory_order_relaxed) || !j.self)
-        return;
-
-    if (j.voronoi)
-    {
-        j.indices = ax::IndexArray(ax::backend::IndexFormat::U_INT);
-        std::vector<voronoi::Vertex> verts;
-        j.truncated = !voronoi::buildChunkMesh(j.key, j.biomes, *j.self, j.nbX0.get(), j.nbX1.get(), j.nbZ0.get(),
-                                               j.nbZ1.get(), verts, j.indices);
-        voronoi::packVertices(verts, j.vertices);
-        j.built = !verts.empty() && !j.indices.empty();
-    }
-    else
-    {
-        buildChunkMesh(*j.self, j.nbX0.get(), j.nbX1.get(), j.nbZ0.get(), j.nbZ1.get(), j.cubeVerts, j.indices);
-        j.built = !j.cubeVerts.empty();
-    }
-}
-}  // namespace
 
 // =========================================================================
 //  Конструктор / деструктор
@@ -297,7 +246,7 @@ void ChunkManager::workerLoop()
         // --- Сборка меша (общая очередь и те же воркеры, что у генерации) ---
         if (item.mesh)
         {
-            runMeshJob(*item.mesh);
+            chunkmesh::runMeshJob(*item.mesh);
             {
                 std::lock_guard<std::mutex> lk(_meshDoneMtx);
                 _meshDone.push_back(std::move(item.mesh));
