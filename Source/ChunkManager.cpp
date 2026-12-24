@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <climits>
+#include <stdexcept>
 
 // =========================================================================
 //  MeshJob — задача фоновой сборки меша
@@ -75,8 +76,9 @@ ChunkManager::~ChunkManager()
 // =========================================================================
 void ChunkManager::init(const Config& cfg)
 {
+    if (!isValidConfig(cfg))
+        throw std::invalid_argument("Invalid ChunkManager configuration");
     _cfg = cfg;
-    AX_ASSERT(_cfg.workerThreadCount > 0);
     _running.store(true, std::memory_order_release);
     // Инициализация флагов pause/resume
     _paused      = false;

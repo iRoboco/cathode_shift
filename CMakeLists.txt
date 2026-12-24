@@ -101,3 +101,14 @@ include(AXGamePlatformSetup)
 
 # Make sure the AXGameFinalSetup is included at the end of this file
 include(AXGameFinalSetup)
+
+# Тесты запускаются отдельно от игрового приложения.
+option(CATHODE_BUILD_TESTS "Build CATHODE SHIFT tests" ON)
+if(CATHODE_BUILD_TESTS)
+  enable_testing()
+  add_executable(chunk_data_tests Tests/chunk_data_tests.cpp "${_AX_ROOT}/3rdparty/doctest/doctest.cpp")
+  target_compile_definitions(chunk_data_tests PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+  target_include_directories(chunk_data_tests PRIVATE Source "${_AX_ROOT}/3rdparty/doctest")
+  target_link_libraries(chunk_data_tests PRIVATE ${_AX_CORE_LIB})
+  add_test(NAME chunk_data COMMAND chunk_data_tests)
+endif()

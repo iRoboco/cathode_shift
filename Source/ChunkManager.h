@@ -153,7 +153,7 @@ enum class TextureFilterMode
  * Использует Y-major layout для оптимизации кэш-локальности при проходе по высоте.
  *
  * @par Память: ~128 КБ на чанк (65536 блоков × 2 байта)
- * @par Индексация: lx + ly * CHUNK_SIZE_X + lz * CHUNK_SIZE_X * CHUNK_SIZE_Y
+ * @par Индексация: ly + lx * CHUNK_SIZE_Y + lz * CHUNK_SIZE_X * CHUNK_SIZE_Y
  */
 class ChunkData
 {
@@ -174,7 +174,10 @@ public:
      * @param lz Локальная координата Z [0; CHUNK_SIZE_Z)
      * @return BlockId типа блока или BLOCK_AIR при выходе за границы
      */
-    BlockId getBlock(int lx, int ly, int lz) const noexcept { return _blocks[index(lx, ly, lz)]; }
+    BlockId getBlock(int lx, int ly, int lz) const noexcept
+    {
+        return contains(lx, ly, lz) ? _blocks[index(lx, ly, lz)] : BLOCK_AIR;
+    }
 
     /**
      * @brief Запись типа блока по локальным координатам
@@ -185,6 +188,8 @@ public:
      */
     void setBlock(int lx, int ly, int lz, BlockId id) noexcept
     {
+        if (!contains(lx, ly, lz))
+            return;
         _blocks[index(lx, ly, lz)] = id;
         // Отслеживаем самый высокий непустой блок (включая воду) для обрезки циклов
         // мешинга по Y. Это консервативная верхняя граница: при удалении блока
@@ -194,23 +199,30 @@ public:
             _maxFilledY = ly;
     }
 
-    /// @brief Самый высокий непустой блок (воздух исключён), -1 если чанк весь из воздуха.
+    /// @brief Верхняя граница высоты непустых блоков, -1 если блоков ещё не было.
+    /// @note После удаления верхних блоков граница может оставаться завышенной.
     /// @note Включает воду — используется для общей обрезки циклов мешинга по высоте.
     int maxFilledY() const noexcept { return _maxFilledY; }
 
-    /// @brief Проверка: состоит ли чанк полностью из воздуха (оптимизация рендера)
+    /// @brief Быстрая проверка, гарантированно ли чанк пуст.
+    /// @note После удаления блоков может вернуть false для пустого чанка.
     /// @note O(1): опирается на отслеживаемый _maxFilledY вместо прохода по всем блокам.
     bool isAllAir() const noexcept { return _maxFilledY < 0; }
 
-    /// @brief Доступ к сырому массиву блоков для прямого доступа (осторожно!)
-    std::vector<BlockId>& rawBlocks() noexcept { return _blocks; }
+    /// @brief Доступ к массиву блоков только для чтения.
+    const std::vector<BlockId>& rawBlocks() const noexcept { return _blocks; }
 
 private:
     /**
      * @brief Расчёт линейного индекса в массиве блоков
-     * @par Формула: lx + ly * CHUNK_SIZE_X + lz * CHUNK_SIZE_X * CHUNK_SIZE_Y
+     * @par Формула: ly + lx * CHUNK_SIZE_Y + lz * CHUNK_SIZE_X * CHUNK_SIZE_Y
      * @note Y-major layout: изменение Y даёт последовательный доступ к памяти
      */
+    static bool contains(int x, int y, int z) noexcept
+    {
+        return x >= 0 && x < CHUNK_SIZE_X && y >= 0 && y < CHUNK_SIZE_Y && z >= 0 && z < CHUNK_SIZE_Z;
+    }
+
     static size_t index(int lx, int ly, int lz) noexcept
     {
         // Исправлена индексация на Y-major (ly меняется быстрее всего)
@@ -341,6 +353,17 @@ public:
         /// @brief Сколько готовых мешей применять (создание ax::Mesh/нода) за кадр.
         int maxMeshAppliesPerFrame = 4;
     };
+
+    /// @brief Проверяет диапазоны и согласованность параметров до запуска воркеров.
+    static bool isValidConfig(const Config& cfg) noexcept
+    {
+        // Размер квадрата видимости вычисляется в int при резервировании кандидатов.
+        constexpr int maxRadius = 23169;
+        return cfg.renderDistance > 0 && cfg.renderDistance <= maxRadius && cfg.unloadMargin >= 0 &&
+               cfg.unloadMargin <= maxRadius - cfg.renderDistance && cfg.workerThreadCount > 0 &&
+               cfg.maxQueueSize > 0 && cfg.maxGenerationsPerFrame > 0 && cfg.maxUnloadsPerFrame > 0 &&
+               cfg.maxDirtyRebuildsPerFrame > 0 && cfg.maxMeshJobsInFlight > 0 && cfg.maxMeshAppliesPerFrame > 0;
+    }
 
     /// @} // конец группы "Конфигурация"
 
