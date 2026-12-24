@@ -1,6 +1,7 @@
 #include "ChunkManager.h"
 #include "ChunkMeshBuilder.h"
 #include "ChunkMeshPipeline.h"
+#include "ChunkVisuals.h"
 #include "VoronoiMeshBuilder.h"
 #include "TextureFactory.h"
 #include "PerlinNoise.hpp"
@@ -476,64 +477,7 @@ ax::Node* ChunkManager::buildChunkVisualNode(const ChunkKey& key, ChunkData& dat
     }
     if (!mesh)
         return nullptr;
-    return finishChunkNode(key, mesh);
-}
-
-// =========================================================================
-//  finishChunkNode — нод чанка из готового меша (общая часть sync/async путей)
-// =========================================================================
-ax::Node* ChunkManager::finishChunkNode(const ChunkKey& key, ax::Mesh* mesh)
-{
-    //  MeshRenderer — это Node (наследник Node), а НЕ компонент.
-    auto* chunkNode = ax::MeshRenderer::create();
-    chunkNode->addMesh(mesh);
-
-    //  Используем MeshMaterial::createBuiltInMaterial()
-    auto* material = ax::MeshMaterial::createBuiltInMaterial(ax::MeshMaterial::MaterialType::UNLIT, false);
-    if (material && _terrainAtlas)
-    {
-        material->setTexture(_terrainAtlas, ax::NTextureData::Usage::Diffuse);
-        // Включаем альфа-блендинг для тумана (opacity чанка по дистанции)
-        auto& sb = material->getStateBlock();
-        sb.setBlend(true);
-        sb.setBlendFunc(ax::BlendFunc{ax::backend::BlendFactor::SRC_ALPHA, ax::backend::BlendFactor::ONE_MINUS_SRC_ALPHA});
-    }
-    chunkNode->setMaterial(material);
-
-    // Кастомный шейдер террейна с antialiased-pixel-art выборкой (поверх базового
-    // UNLIT-материала, который несёт render-state и привязку атласа). Программа
-    // кэшируется ProgramManager, поэтому вызов на каждый чанк дёшев. Если шейдер
-    // не собран (program == nullptr) — остаётся обычный UNLIT.
-    // Воронои-террейну всегда нужен свой шейдер (освещение по нормали), независимо от pixelArtAA.
-    if (_cfg.voronoiTerrain || _cfg.pixelArtAA)
-    {
-        auto* program = _cfg.voronoiTerrain
-                            ? ax::ProgramManager::getInstance()->loadProgram(
-                                  "custom/voronoi_terrain_vs", "custom/voronoi_terrain_fs",
-                                  ax::backend::VertexLayoutType::Unspec)
-                            : ax::ProgramManager::getInstance()->loadProgram("custom/terrain_vs", "custom/terrain_fs",
-                                                                             ax::backend::VertexLayoutType::Unspec);
-        if (program)
-        {
-            auto* ps = new ax::backend::ProgramState(program);
-            if (_terrainAtlas)
-                ps->setTexture(ps->getUniformLocation("u_tex0"), 0, _terrainAtlas->getBackendTexture());
-            if (_cfg.voronoiTerrain)
-            {
-                // Желейное дрожание считается по мировым координатам (как волны воды):
-                // origin чанка задаётся один раз здесь, u_time обновляет GameScene::update().
-                ax::Vec3 origin = chunkToWorld(key);
-                auto locOrigin  = ps->getUniformLocation("u_chunkOrigin");
-                if (locOrigin)
-                    ps->setUniform(locOrigin, &origin, sizeof(ax::Vec3));
-            }
-            chunkNode->setProgramState(ps);  // заменяет программу, сохраняя state-block
-            ps->release();                   // нод удерживает свою ссылку
-        }
-    }
-
-    chunkNode->setPosition3D(chunkToWorld(key));
-    return chunkNode;
+    return chunkvisual::finishChunkNode(key, mesh, _terrainAtlas, _cfg.voronoiTerrain, _cfg.pixelArtAA);
 }
 
 // =========================================================================
@@ -753,16 +697,10 @@ void ChunkManager::processMeshResults(bool force)
 
         const ChunkKey& key = job->key;
 
-        // Новый нод (GPU-ресурсы — только здесь, в главном потоке)
-        ax::Mesh* mesh = nullptr;
-        if (job->built)
-        {
-            if (job->truncated)
-                AXLOGW("ChunkManager: voronoi mesh truncated (chunk {},{},{})", key.x, key.y, key.z);
-            mesh = job->voronoi ? voronoi::createMeshFromInterleaved(job->vertices, job->indices, _terrainAtlas)
-                                : createMesh(job->cubeVerts, job->indices, _terrainAtlas);
-        }
-        ax::Node* node = mesh ? finishChunkNode(key, mesh) : nullptr;
+        // GPU-ресурсы создаются только в главном потоке.
+        if (job->truncated)
+            AXLOGW("ChunkManager: voronoi mesh truncated (chunk {},{},{})", key.x, key.y, key.z);
+        ax::Node* node = chunkvisual::createJobNode(*job, _terrainAtlas, _cfg.voronoiTerrain, _cfg.pixelArtAA);
 
         // Заменяем старые ноды (старый меш виден до этого момента — без мерцания)
         if (e.visualNode && _onUnload)

@@ -846,11 +846,6 @@ private:
      */
     ax::Node* buildChunkVisualNode(const ChunkKey& key, ChunkData& data);
 
-    /**
-     * @brief Собирает нод чанка из готового ax::Mesh (материал, шейдер, позиция).
-     * @note Общая часть синхронного (buildChunkVisualNode) и асинхронного (processMeshResults) путей.
-     */
-    ax::Node* finishChunkNode(const ChunkKey& key, ax::Mesh* mesh);
 
     /**
      * @brief Ставит задачу фоновой сборки меша чанка.
