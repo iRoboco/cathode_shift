@@ -112,7 +112,7 @@ option(CATHODE_BUILD_TESTS "Build CATHODE SHIFT tests" ON)
 if(CATHODE_BUILD_TESTS)
   enable_testing()
   add_executable(chunk_data_tests Tests/chunk_data_tests.cpp Tests/chunk_task_queue_tests.cpp
-    Tests/block_interactor_tests.cpp Tests/voxel_raycast_tests.cpp Tests/save_data_tests.cpp Tests/world_edits_tests.cpp Tests/chunk_work_revision_tests.cpp Tests/voxel_data_tests.cpp Tests/chunk_mesh_tests.cpp Tests/voronoi_mesh_tests.cpp Tests/chunk_mesh_pipeline_tests.cpp
+    Tests/player_motion_tests.cpp Tests/block_interactor_tests.cpp Tests/voxel_raycast_tests.cpp Tests/save_data_tests.cpp Tests/world_edits_tests.cpp Tests/chunk_work_revision_tests.cpp Tests/voxel_data_tests.cpp Tests/chunk_mesh_tests.cpp Tests/voronoi_mesh_tests.cpp Tests/chunk_mesh_pipeline_tests.cpp
     Source/Gameplay/BlockInteractor.cpp Source/SaveData.cpp Source/World/WorldEdits.cpp Source/World/Rendering/ChunkMeshBuilder.cpp Source/World/Rendering/ChunkMeshRenderer.cpp Source/World/ChunkMeshPipeline.cpp
     Source/World/Rendering/VoronoiMeshBuilder.cpp Source/World/Rendering/VoronoiMeshRenderer.cpp
     Source/3rdparty/voro++/cell.cpp Source/3rdparty/voro++/common.cpp

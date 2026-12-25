@@ -251,8 +251,8 @@ public:
      */
     void setFrictionParams(float groundAccel, float groundDecel, float airAccel, float airDecel);
 
-    /// @brief Сброс текущей и целевой скорости в ноль
-    void resetVelocity();  ///< Устанавливает _currentVelocity и _targetVelocity в (0,0,0)
+    /// @brief Сброс текущей скорости в ноль
+    void resetVelocity();
 
     /// @} // конец группы "Настройка физики"
 
@@ -392,7 +392,6 @@ private:
 
     /// @name Векторы скорости
     /// @{
-    ax::Vec3 _targetVelocity  = ax::Vec3::ZERO;  ///< Целевая скорость на основе ввода
     ax::Vec3 _currentVelocity = ax::Vec3::ZERO;  ///< Текущая скорость (интерполируется к target)
     ///< Интерполяция через std::lerp с адаптивным коэффициентом на основе трения
     /// @}

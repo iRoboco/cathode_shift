@@ -1,4 +1,5 @@
 #include "FirstPersonController.h"
+#include "Core/PlayerMotion.h"
 #include "ChunkManager.h"
 #include "VoxelRaycaster.h"
 #include <algorithm>
@@ -112,7 +113,6 @@ void FirstPersonController::setFrictionParams(float groundAccel, float groundDec
 void FirstPersonController::resetVelocity()
 {
     _currentVelocity = ax::Vec3::ZERO;
-    _targetVelocity  = ax::Vec3::ZERO;
 }
 
 // =========================================================================
@@ -333,41 +333,13 @@ void FirstPersonController::update(float dt)
     if (_keyA)
         inputDir -= getRightVector();
 
-    bool isInputActive = inputDir.lengthSquared() > 0.0001f;
-    if (isInputActive)
-    {
-        inputDir.normalize();
-    }
-    else
-    {
-        inputDir = ax::Vec3::ZERO;
-    }
-
-    _targetVelocity.x = inputDir.x * _moveSpeed;
-    _targetVelocity.z = inputDir.z * _moveSpeed;
-
-    float rate = isInputActive ? (_isGrounded ? _groundAccel : _airAccel) : (_isGrounded ? _groundDecel : _airDecel);
-
-    float lerpFactor = std::min(rate * dt, 1.0f);
-
-    _currentVelocity.x = std::lerp(_currentVelocity.x, _targetVelocity.x, lerpFactor);
-    _currentVelocity.z = std::lerp(_currentVelocity.z, _targetVelocity.z, lerpFactor);
-
-    if (!isInputActive)
-    {
-        if (std::abs(_currentVelocity.x) < VELOCITY_EPSILON)
-            _currentVelocity.x = 0.0f;
-        if (std::abs(_currentVelocity.z) < VELOCITY_EPSILON)
-            _currentVelocity.z = 0.0f;
-    }
-
-    _currentVelocity.y += _gravity * dt;
-
+    const player_motion::Settings settings{_moveSpeed, _groundAccel, _groundDecel, _airAccel, _airDecel,
+                                           _gravity, _jumpForce, _stepUpSpeed};
+    const auto velocity = player_motion::integrate({_currentVelocity.x, _currentVelocity.y, _currentVelocity.z},
+                                                   inputDir.x, inputDir.z, _isGrounded, _keySpace, dt, settings);
+    _currentVelocity = {velocity.x, velocity.y, velocity.z};
     if (_isGrounded && _keySpace)
-    {
-        _currentVelocity.y = _jumpForce;
-        _isGrounded        = false;
-    }
+        _isGrounded = false;
 
     if (_collisionResolver)
     {
@@ -377,24 +349,9 @@ void FirstPersonController::update(float dt)
         _camera->setPosition3D(result.resolvedPosition + ax::Vec3(0, _capsule.height * 0.85f, 0));
         this->setPosition3D(result.resolvedPosition);
 
-        if (result.isGrounded && _currentVelocity.y < 0)
-        {
-            _currentVelocity.y = 0.0f;
-        }
-
-        if (result.hitCeiling && _currentVelocity.y > 0)
-        {
-            _currentVelocity.y = 0.0f;
-        }
-
-        // Плавный подъём на ступеньку («желе»): пока капсула упирается в препятствие
-        // высотой ≤1 блока, резолвер каждый кадр запрашивает step-up. Скорость
-        // пропорциональна оставшейся высоте: быстрый старт, мягкая посадка наверху —
-        // без инерционного «докидывания» над ступенькой.
-        if (result.stepUp)
-        {
-            _currentVelocity.y = std::clamp(result.stepUpHeight * 20.0f, 1.0f, _stepUpSpeed);
-        }
+        // Резолвер сообщает о земле, потолке и запросе плавного подъёма на ступеньку.
+        _currentVelocity.y = player_motion::resolveVertical(_currentVelocity.y, result.isGrounded,
+            result.hitCeiling, result.stepUp, result.stepUpHeight, _stepUpSpeed);
 
         // Защитный clamp — предотвращает провал ниже Y=0.
         // Если игрок по какой-либо причине оказался ниже нулевого уровня
