@@ -81,12 +81,7 @@ void ChunkManager::shutdown()
     // Удаляем все визуальные ноды из сцены
     for (auto& [key, entry] : _store.entries())
     {
-        if (entry.visualNode && _onUnload)
-            _onUnload(entry.visualNode, key);
-        if (entry.waterNode && _onWaterNodeDestroyed)
-            _onWaterNodeDestroyed(entry.waterNode);
-        if (entry.waterNode && _onUnload)
-            _onUnload(entry.waterNode, key);
+        clearChunkVisuals(key, entry);
     }
     _store.clear();  // Полное закрытие мира освобождает журнал правок
 
@@ -506,24 +501,46 @@ void ChunkManager::processMeshResults(bool force)
             AXLOGW("ChunkManager: voronoi mesh truncated (chunk {},{},{})", key.x, key.y, key.z);
         ax::Node* node = chunkvisual::createJobNode(*job, _visuals.atlas(), _cfg.world.voronoiTerrain, _cfg.render.pixelArtAA);
 
-        // Заменяем старые ноды (старый меш виден до этого момента — без мерцания)
-        if (e.visualNode && _onUnload)
-            _onUnload(e.visualNode, key);
+        // Старый меш виден до готовности нового.
+        clearChunkVisuals(key, e);
         e.visualNode = node;
-        if (e.waterNode && _onWaterNodeDestroyed)
-            _onWaterNodeDestroyed(e.waterNode);
-        if (e.waterNode && _onUnload)
-            _onUnload(e.waterNode, key);
-        e.waterNode = buildWaterVisualNode(key, *e.chunkData);  // вода: дешёвый кубический меш, строим синхронно
+        e.waterNode = buildWaterVisualNode(key, *e.chunkData);
+        notifyChunkVisuals(key, e);
 
-        if (node && _onVisualize)
-            _onVisualize(node, key);
-        if (e.waterNode && _onVisualize)
-            _onVisualize(e.waterNode, key);
-        if (e.waterNode && _onWaterNodeCreated)
-            _onWaterNodeCreated(e.waterNode);
         ++applied;
     }
+}
+
+void ChunkManager::markNeighborsDirty(const ChunkKey& key)
+{
+    for (const auto& neighbor : chunk_streaming::horizontalNeighbors(key))
+    {
+        auto it = _store.entries().find(neighbor);
+        if (it != _store.entries().end() && it->second.status == ChunkStatus::Active)
+            it->second.dirty = true;
+    }
+}
+
+void ChunkManager::clearChunkVisuals(const ChunkKey& key, ChunkEntry& entry)
+{
+    if (entry.visualNode && _onUnload)
+        _onUnload(entry.visualNode, key);
+    entry.visualNode = nullptr;
+    if (entry.waterNode && _onWaterNodeDestroyed)
+        _onWaterNodeDestroyed(entry.waterNode);
+    if (entry.waterNode && _onUnload)
+        _onUnload(entry.waterNode, key);
+    entry.waterNode = nullptr;
+}
+
+void ChunkManager::notifyChunkVisuals(const ChunkKey& key, const ChunkEntry& entry, bool notifyEmptyTerrain)
+{
+    if (_onVisualize && (entry.visualNode || notifyEmptyTerrain))
+        _onVisualize(entry.visualNode, key);
+    if (entry.waterNode && _onVisualize)
+        _onVisualize(entry.waterNode, key);
+    if (entry.waterNode && _onWaterNodeCreated)
+        _onWaterNodeCreated(entry.waterNode);
 }
 
 // =========================================================================
@@ -583,19 +600,7 @@ void ChunkManager::processReadyChunks(bool force)
             it->second.dirty      = false;
             _genPendingSet.erase(key);
             ++processed;
-            // Соседи всё равно нужно пометить dirty
-            ChunkKey neighborKeys[] = {{key.x - 1, key.y, key.z},
-                                       {key.x + 1, key.y, key.z},
-                                       {key.x, key.y, key.z - 1},
-                                       {key.x, key.y, key.z + 1}};
-            for (const auto& nk : neighborKeys)
-            {
-                auto nit = _store.entries().find(nk);
-                if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active && !nit->second.dirty)
-                {
-                    nit->second.dirty = true;
-                }
-            }
+            markNeighborsDirty(key);
             continue;
         }
         if (_cfg.streaming.asyncMeshing)
@@ -608,14 +613,7 @@ void ChunkManager::processReadyChunks(bool force)
             _genPendingSet.erase(key);
             // Не вышло поставить (лимит в полёте) — dirty повторит попытку из processDirtyChunks().
             it->second.dirty = !scheduleMeshJob(key, it->second);
-            ChunkKey nbKeys[] = {
-                {key.x - 1, key.y, key.z}, {key.x + 1, key.y, key.z}, {key.x, key.y, key.z - 1}, {key.x, key.y, key.z + 1}};
-            for (const auto& nk : nbKeys)
-            {
-                auto nit = _store.entries().find(nk);
-                if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active && !nit->second.dirty)
-                    nit->second.dirty = true;
-            }
+            markNeighborsDirty(key);
             ++processed;
             continue;
         }
@@ -625,24 +623,8 @@ void ChunkManager::processReadyChunks(bool force)
         it->second.status     = ChunkStatus::Active;
         it->second.dirty      = false;
         _genPendingSet.erase(key);
-        if (_onVisualize)
-            _onVisualize(chunkNode, key);
-        if (it->second.waterNode && _onVisualize)
-            _onVisualize(it->second.waterNode, key);
-        if (it->second.waterNode && _onWaterNodeCreated)
-            _onWaterNodeCreated(it->second.waterNode);
-
-        // Помечаем соседей dirty для перестройки стыковых граней
-        ChunkKey neighborKeys[] = {
-            {key.x - 1, key.y, key.z}, {key.x + 1, key.y, key.z}, {key.x, key.y, key.z - 1}, {key.x, key.y, key.z + 1}};
-        for (const auto& nk : neighborKeys)
-        {
-            auto nit = _store.entries().find(nk);
-            if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active && !nit->second.dirty)
-            {
-                nit->second.dirty = true;
-            }
-        }
+        notifyChunkVisuals(key, it->second, true);
+        markNeighborsDirty(key);
         ++processed;
     }
 }
@@ -663,9 +645,7 @@ void ChunkManager::processDirtyChunks()
     // Сосед вне радиуса видимости в набор не попадает — его ждать не будем, и
     // пограничная «стена» в сторону незагруженной области останется (это корректно).
     auto neighborsPending = [&](const ChunkKey& k) {
-        const ChunkKey ns[4] = {
-            {k.x - 1, k.y, k.z}, {k.x + 1, k.y, k.z}, {k.x, k.y, k.z - 1}, {k.x, k.y, k.z + 1}};
-        for (const auto& nk : ns)
+        for (const auto& nk : chunk_streaming::horizontalNeighbors(k))
             if (_genPendingSet.count(nk))
                 return true;
         return false;
@@ -684,14 +664,7 @@ void ChunkManager::processDirtyChunks()
             if (entry.chunkData->isAllAir())
             {
                 // Пустой чанк: геометрии нет — снимаем старые ноды, если были, и гасим флаг.
-                if (entry.visualNode && _onUnload)
-                    _onUnload(entry.visualNode, key);
-                entry.visualNode = nullptr;
-                if (entry.waterNode && _onWaterNodeDestroyed)
-                    _onWaterNodeDestroyed(entry.waterNode);
-                if (entry.waterNode && _onUnload)
-                    _onUnload(entry.waterNode, key);
-                entry.waterNode = nullptr;
+                clearChunkVisuals(key, entry);
                 entry.dirty     = false;
                 continue;
             }
@@ -731,24 +704,11 @@ void ChunkManager::processDirtyChunks()
             continue;
         }
         auto& entry = it->second;
-        if (entry.visualNode && _onUnload)
-        {
-            _onUnload(entry.visualNode, key);
-            entry.visualNode = nullptr;
-        }
+        clearChunkVisuals(key, entry);
         entry.visualNode = buildChunkVisualNode(key, *entry.chunkData);
-        if (entry.waterNode && _onWaterNodeDestroyed)
-            _onWaterNodeDestroyed(entry.waterNode);
-        if (entry.waterNode && _onUnload)
-            _onUnload(entry.waterNode, key);
         entry.waterNode = buildWaterVisualNode(key, *entry.chunkData);
-        entry.dirty     = false;
-        if (_onVisualize)
-            _onVisualize(entry.visualNode, key);
-        if (entry.waterNode && _onVisualize)
-            _onVisualize(entry.waterNode, key);
-        if (entry.waterNode && _onWaterNodeCreated)
-            _onWaterNodeCreated(entry.waterNode);
+        entry.dirty = false;
+        notifyChunkVisuals(key, entry, true);
     }
 }
 
@@ -769,12 +729,7 @@ void ChunkManager::processUnloadQueue()
         auto mapIt          = _store.entries().find(key);
         if (mapIt != _store.entries().end() && mapIt->second.status == ChunkStatus::QueuedForUnload)
         {
-            if (mapIt->second.visualNode && _onUnload)
-                _onUnload(mapIt->second.visualNode, key);
-            if (mapIt->second.waterNode && _onWaterNodeDestroyed)
-                _onWaterNodeDestroyed(mapIt->second.waterNode);
-            if (mapIt->second.waterNode && _onUnload)
-                _onUnload(mapIt->second.waterNode, key);
+            clearChunkVisuals(key, mapIt->second);
             cancelMeshJob(mapIt->second);
             _store.entries().erase(mapIt);
             _genPendingSet.erase(key);

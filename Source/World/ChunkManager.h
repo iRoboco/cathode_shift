@@ -635,6 +635,12 @@ private:
      * @param data Воксельные данные чанка
      * @return ax::Node* или nullptr если вода отсутствует
      */
+    /// @brief Помечает активных соседей для перестройки стыковых граней.
+    void markNeighborsDirty(const ChunkKey& key);
+    /// @brief Удаляет ноды из сцены в порядке уведомлений о воде и выгрузке.
+    void clearChunkVisuals(const ChunkKey& key, ChunkEntry& entry);
+    /// @brief Уведомляет сцену о готовых нодах.
+    void notifyChunkVisuals(const ChunkKey& key, const ChunkEntry& entry, bool notifyEmptyTerrain = false);
     /// @brief Данные активного соседа доступны только в главном потоке.
     const ChunkData* activeNeighbor(const ChunkKey& key, int dx, int dz) const;
     ax::Node* buildWaterVisualNode(const ChunkKey& key, ChunkData& data);

@@ -25,3 +25,14 @@ TEST_CASE("Стриминг: запас удерживает чанки на г�
     CHECK(chunk_streaming::shouldUnload({4, 0, 0}, player, 2, 1));
     CHECK(chunk_streaming::distance({-2, 0, 1}, player) == 2);
 }
+
+
+TEST_CASE("Соседи чанка по горизонтали")
+{
+    const ChunkKey key{4, 2, -3};
+    const auto neighbors = chunk_streaming::horizontalNeighbors(key);
+    CHECK(neighbors[0] == ChunkKey{3, 2, -3});
+    CHECK(neighbors[1] == ChunkKey{5, 2, -3});
+    CHECK(neighbors[2] == ChunkKey{4, 2, -4});
+    CHECK(neighbors[3] == ChunkKey{4, 2, -2});
+}

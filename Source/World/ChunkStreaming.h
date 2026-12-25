@@ -2,6 +2,7 @@
 
 #include "VoxelData.h"
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 
 namespace chunk_streaming
@@ -15,6 +16,13 @@ inline int distance(const ChunkKey& a, const ChunkKey& b) noexcept
 inline bool shouldUnload(const ChunkKey& key, const ChunkKey& player, int radius, int margin) noexcept
 {
     return distance(key, player) > radius + margin;
+}
+
+// Четыре соседа по горизонтали участвуют в построении стыковых граней.
+inline std::array<ChunkKey, 4> horizontalNeighbors(const ChunkKey& key) noexcept
+{
+    return {{{key.x - 1, key.y, key.z}, {key.x + 1, key.y, key.z},
+             {key.x, key.y, key.z - 1}, {key.x, key.y, key.z + 1}}};
 }
 
 // Мир сейчас загружается одним слоем чанков по Y.
