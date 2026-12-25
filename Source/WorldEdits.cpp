@@ -53,3 +53,33 @@ void WorldEdits::clear()
 {
     _chunks.clear();
 }
+
+std::vector<WorldEditRecord> WorldEdits::snapshot() const
+{
+    std::vector<WorldEditRecord> records;
+    for (const auto& [key, delta] : _chunks)
+        for (const auto& [index, edit] : delta)
+        {
+            const int y = static_cast<int>(index % CHUNK_SIZE_Y);
+            const int x = static_cast<int>((index / CHUNK_SIZE_Y) % CHUNK_SIZE_X);
+            const int z = static_cast<int>(index / (CHUNK_SIZE_Y * CHUNK_SIZE_X));
+            records.push_back({key, x, y, z, edit.original, edit.current});
+        }
+    return records;
+}
+
+bool WorldEdits::restore(const std::vector<WorldEditRecord>& records)
+{
+    WorldEdits restored;
+    for (const auto& record : records)
+    {
+        if (!validLocal(record.x, record.y, record.z) || record.original == record.current)
+            return false;
+        auto& delta = restored._chunks[record.key];
+        if (!delta.try_emplace(localIndex(record.x, record.y, record.z),
+                               Edit{record.original, record.current}).second)
+            return false;
+    }
+    _chunks.swap(restored._chunks);
+    return true;
+}

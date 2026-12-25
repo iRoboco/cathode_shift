@@ -1,0 +1,49 @@
+#include "doctest.h"
+#include "SaveData.h"
+#include "WorldGenerator.h"
+
+TEST_CASE("Сохранение: позиция и правки восстанавливаются после чтения")
+{
+    const ChunkKey key{-4, 0, 7};
+    ChunkData base(key);
+    worldgen::generate(base);
+    const auto original = base.getBlock(3, 10, 5);
+    const BlockId changed = original == BLOCK_AIR ? BLOCK_STONE : BLOCK_AIR;
+    WorldEdits edits;
+    edits.record(key, 3, 10, 5, original, changed);
+    SaveData data{1.25f, 42.0f, -3.5f, edits.snapshot()};
+    SaveData loaded;
+    REQUIRE(decodeSaveData(encodeSaveData(data), loaded));
+    CHECK(loaded.playerX == data.playerX);
+    CHECK(loaded.playerY == data.playerY);
+    CHECK(loaded.playerZ == data.playerZ);
+    WorldEdits restored;
+    REQUIRE(restored.restore(loaded.edits));
+    ChunkData regenerated(key);
+    worldgen::generate(regenerated);
+    restored.apply(regenerated);
+    CHECK(regenerated.getBlock(3, 10, 5) == changed);
+    restored.record(key, 3, 10, 5, changed, original);
+    CHECK(restored.chunkCount() == 0);
+}
+
+TEST_CASE("Сохранение: старый формат и повреждённые записи")
+{
+    SaveData data;
+    REQUIRE(decodeSaveData(R"({"version":1,"playerX":1,"playerY":2,"playerZ":3})", data));
+    CHECK(data.edits.empty());
+    CHECK(data.playerZ == 3);
+    CHECK_FALSE(decodeSaveData(R"({"version":2,"playerX":1,"playerY":2,"playerZ":3,"edits":[{"chunk":[0,0,0],"local":[16,0,0],"original":1,"current":0}]})", data));
+    CHECK_FALSE(decodeSaveData("{", data));
+    CHECK(data.playerZ == 3); // Ошибка не меняет данные вызывающего кода
+}
+
+TEST_CASE("Журнал: некорректное восстановление сохраняет прежние правки")
+{
+    WorldEdits edits;
+    edits.record({0, 0, 0}, 1, 2, 3, BLOCK_STONE, BLOCK_AIR);
+    auto records = edits.snapshot();
+    records.push_back(records.front());
+    CHECK_FALSE(edits.restore(records));
+    CHECK(edits.snapshot().size() == 1);
+}

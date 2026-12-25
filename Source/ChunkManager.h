@@ -280,6 +280,14 @@ public:
      */
     void shutdown();
 
+    /// @brief Снимок правок для сохранения. Вызывается в главном потоке.
+    std::vector<WorldEditRecord> getWorldEdits() const { return _edits.snapshot(); }
+    /// @brief Восстанавливает журнал до начала загрузки чанков.
+    bool restoreWorldEdits(const std::vector<WorldEditRecord>& records)
+    {
+        return _chunks.empty() && _edits.restore(records);
+    }
+
     /**
      * @brief Временная остановка генерации с сохранением состояния мира
      *

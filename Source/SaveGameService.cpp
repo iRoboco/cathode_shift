@@ -1,10 +1,7 @@
 #include "SaveGameService.h"
 #include "GameScene.h"
-
+#include "SaveData.h"
 #include "axmol.h"
-#include "rapidjson/document.h"
-#include "rapidjson/stringbuffer.h"
-#include "rapidjson/writer.h"
 
 using namespace ax;
 
@@ -18,23 +15,11 @@ bool SaveGameService::saveGame(GameScene* scene)
     if (!scene)
         return false;
 
-    rapidjson::Document doc;
-    doc.SetObject();
-    auto& alloc = doc.GetAllocator();
-
-    doc.AddMember("version", kSaveVersion, alloc);
-
     const Vec3 pos = scene->getPlayerPosition();
-    doc.AddMember("playerX", pos.x, alloc);
-    doc.AddMember("playerY", pos.y, alloc);
-    doc.AddMember("playerZ", pos.z, alloc);
-
-    rapidjson::StringBuffer buffer;
-    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
-    doc.Accept(writer);
-
+    SaveData data{pos.x, pos.y, pos.z, scene->getWorldEdits()};
+    const std::string json = encodeSaveData(data);
     const std::string path = savePath();
-    const bool ok          = FileUtils::getInstance()->writeStringToFile(buffer.GetString(), path);
+    const bool ok = FileUtils::getInstance()->writeStringToFile(json, path);
     AXLOGI("SaveGameService: save {} -> {}", ok ? "OK" : "FAILED", path);
     return ok;
 }
@@ -44,23 +29,15 @@ bool SaveGameService::loadGame(GameScene* scene)
     if (!scene || !hasSave())
         return false;
 
-    const std::string json = FileUtils::getInstance()->getStringFromFile(savePath());
-
-    rapidjson::Document doc;
-    doc.Parse(json.c_str());
-    if (doc.HasParseError() || !doc.IsObject())
+    SaveData data;
+    if (!decodeSaveData(FileUtils::getInstance()->getStringFromFile(savePath()), data) ||
+        !scene->restoreWorldEdits(data.edits))
     {
-        AXLOGW("SaveGameService: повреждённый файл сохранения, игнорируем");
+        AXLOGW("SaveGameService: сохранение не удалось прочитать или применить");
         return false;
     }
 
-    // Защитное чтение: при отсутствии/неверном типе поля используем 0.
-    auto readFloat = [&doc](const char* key) -> float {
-        return (doc.HasMember(key) && doc[key].IsNumber()) ? doc[key].GetFloat() : 0.0f;
-    };
-
-    const Vec3 pos{readFloat("playerX"), readFloat("playerY"), readFloat("playerZ")};
-    scene->setPlayerPosition(pos);
+    scene->setPlayerPosition(Vec3{data.playerX, data.playerY, data.playerZ});
     return true;
 }
 

@@ -113,8 +113,8 @@ void PauseOverlay::onDrawPauseMenu()
 
     if (ui_theme::menuButton("Сохранить и выйти") && _owner)
     {
-        SaveGameService::saveGame(_owner);
-        SceneManager::goToMainMenu();
+        if (SaveGameService::saveGame(_owner))
+            SceneManager::goToMainMenu();
     }
 
     if (ui_theme::menuButton("В меню (без сохранения)"))

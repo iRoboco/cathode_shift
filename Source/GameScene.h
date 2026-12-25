@@ -33,6 +33,8 @@ public:
     // Установка внешней ссылки на нод игрока (для HUD, инвентаря, сетевых систем)
     void setPlayerNode(ax::Node* player) { _playerNode = player; }
     ax::Vec3 getPlayerPosition() const;
+    std::vector<WorldEditRecord> getWorldEdits() const { return _chunkMgr.getWorldEdits(); }
+    bool restoreWorldEdits(const std::vector<WorldEditRecord>& records) { return _chunkMgr.restoreWorldEdits(records); }
 
     /// @brief Телепортирует игрока в указанную позицию (используется загрузкой сохранения).
     void setPlayerPosition(const ax::Vec3& pos);

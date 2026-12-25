@@ -107,13 +107,13 @@ option(CATHODE_BUILD_TESTS "Build CATHODE SHIFT tests" ON)
 if(CATHODE_BUILD_TESTS)
   enable_testing()
   add_executable(chunk_data_tests Tests/chunk_data_tests.cpp Tests/chunk_task_queue_tests.cpp
-    Tests/world_edits_tests.cpp Tests/chunk_work_revision_tests.cpp Tests/voxel_data_tests.cpp Tests/chunk_mesh_tests.cpp Tests/voronoi_mesh_tests.cpp Tests/chunk_mesh_pipeline_tests.cpp
-    Source/WorldEdits.cpp Source/ChunkMeshBuilder.cpp Source/ChunkMeshRenderer.cpp Source/ChunkMeshPipeline.cpp
+    Tests/save_data_tests.cpp Tests/world_edits_tests.cpp Tests/chunk_work_revision_tests.cpp Tests/voxel_data_tests.cpp Tests/chunk_mesh_tests.cpp Tests/voronoi_mesh_tests.cpp Tests/chunk_mesh_pipeline_tests.cpp
+    Source/SaveData.cpp Source/WorldEdits.cpp Source/ChunkMeshBuilder.cpp Source/ChunkMeshRenderer.cpp Source/ChunkMeshPipeline.cpp
     Source/VoronoiMeshBuilder.cpp Source/VoronoiMeshRenderer.cpp
     Source/3rdparty/voro++/cell.cpp Source/3rdparty/voro++/common.cpp
     "${_AX_ROOT}/3rdparty/doctest/doctest.cpp")
   target_compile_definitions(chunk_data_tests PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
-  target_include_directories(chunk_data_tests PRIVATE Source Source/3rdparty/voro++ "${_AX_ROOT}/3rdparty/doctest")
+  target_include_directories(chunk_data_tests PRIVATE Source Source/3rdparty/voro++ "${_AX_ROOT}/3rdparty" "${_AX_ROOT}/3rdparty/doctest")
   target_link_libraries(chunk_data_tests PRIVATE ${_AX_CORE_LIB})
   if(WIN32)
     ax_sync_target_dlls(chunk_data_tests)
