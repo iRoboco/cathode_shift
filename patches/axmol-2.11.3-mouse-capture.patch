@@ -1,0 +1,41 @@
+--- a/core/platform/RenderViewImpl.cpp
++++ b/core/platform/RenderViewImpl.cpp
+@@ -1097,12 +1097,14 @@
+         {
+             if (GLFW_PRESS == action)
+             {
+-                _captured = true;
++                // Захват действителен только после принятого движком касания.
++                _captured = false;
+                 if (this->getViewPortRect().equals(ax::Rect::ZERO) ||
+                     this->getViewPortRect().containsPoint(Vec2(_mouseX, _mouseY)))
+                 {
+                     intptr_t id = 0;
+                     this->handleTouchesBegin(1, &id, &_mouseX, &_mouseY);
++                    _captured = !this->getAllTouches().empty();
+                 }
+             }
+             else if (GLFW_RELEASE == action)
+@@ -1111,7 +1113,9 @@
+                 {
+                     _captured   = false;
+                     intptr_t id = 0;
+-                    this->handleTouchesEnd(1, &id, &_mouseX, &_mouseY);
++                    // При смене интерактивности касание могло быть отменено.
++                    if (!this->getAllTouches().empty())
++                        this->handleTouchesEnd(1, &id, &_mouseX, &_mouseY);
+                 }
+             }
+         }
+@@ -1155,7 +1159,10 @@
+         if (_captured)
+         {
+             intptr_t id = 0;
+-            this->handleTouchesMove(1, &id, &_mouseX, &_mouseY);
++            if (this->getAllTouches().empty())
++                _captured = false;
++            else
++                this->handleTouchesMove(1, &id, &_mouseX, &_mouseY);
+         }
+     }
+ 
