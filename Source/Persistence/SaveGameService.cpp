@@ -1,37 +1,44 @@
 #include "SaveGameService.h"
 #include "SaveData.h"
+#include "SaveFileStore.h"
 #include "axmol.h"
 
 namespace
 {
-std::string savePath()
+std::filesystem::path savePath()
 {
-    return ax::FileUtils::getInstance()->getWritablePath() + "savegame.json";
+    return std::filesystem::u8path(ax::FileUtils::getInstance()->getWritablePath() + "savegame.json");
+}
+
+bool validSave(const std::string& contents)
+{
+    SaveData parsed;
+    return decodeSaveData(contents, parsed);
 }
 }
 
 bool SaveGameService::saveGame(const SaveData& data)
 {
-    const std::string json = encodeSaveData(data);
-    const std::string path = savePath();
-    const bool ok = ax::FileUtils::getInstance()->writeStringToFile(json, path);
-    AXLOGI("SaveGameService: save {} -> {}", ok ? "OK" : "FAILED", path);
+    const bool ok = savefiles::writeAtomic(savePath(), encodeSaveData(data), validSave);
+    AXLOGI("SaveGameService: save {}", ok ? "OK" : "FAILED");
     return ok;
 }
 
 bool SaveGameService::loadGame(SaveData& data)
 {
-    if (!hasSave())
-        return false;
-    if (!decodeSaveData(ax::FileUtils::getInstance()->getStringFromFile(savePath()), data))
+    std::string contents;
+    bool fromBackup = false;
+    if (!savefiles::readValid(savePath(), contents, validSave, fromBackup) || !decodeSaveData(contents, data))
     {
         AXLOGW("SaveGameService: сохранение не удалось прочитать");
         return false;
     }
+    if (fromBackup)
+        AXLOGW("SaveGameService: загружена резервная копия");
     return true;
 }
 
 bool SaveGameService::hasSave()
 {
-    return ax::FileUtils::getInstance()->isFileExist(savePath());
+    return savefiles::exists(savePath());
 }
