@@ -1,4 +1,5 @@
 #include "ChunkManager.h"
+#include "ChunkStreaming.h"
 #include "ChunkMeshBuilder.h"
 #include "ChunkMeshPipeline.h"
 #include "ChunkVisuals.h"
@@ -341,26 +342,15 @@ void ChunkManager::collectChunksToLoad(const ChunkKey& playerChunk)
 
     int rd = _cfg.streaming.renderDistance;
     std::vector<std::pair<int, ChunkKey>> candidates;
-    // Резервируем память под квадрат видимости, чтобы избежать реаллокаций в цикле
     candidates.reserve((rd * 2 + 1) * (rd * 2 + 1));
-
-    for (int32_t dx = -rd; dx <= rd; ++dx)
-        for (int32_t dz = -rd; dz <= rd; ++dz)
-        {
-            ChunkKey key{playerChunk.x + dx, 0, playerChunk.z + dz};
-            // Отсеиваем чанки за пределами кругового радиуса видимости
-            if (chunkDistance(key, playerChunk) > rd)
-                continue;
-            // Пропускаем уже известные чанки (любой статус кроме None)
-            auto it = _chunks.find(key);
-            if (it != _chunks.end() && it->second.status != ChunkStatus::None)
-                continue;
-            // Пропускаем чанки, уже стоящие в очереди на генерацию
-            if (_genPendingSet.count(key))
-                continue;
-            // Сохраняем пару (расстояние, ключ) для последующей сортировки
-            candidates.emplace_back(chunkDistance(key, playerChunk), key);
-        }
+    chunk_streaming::forEachVisible(playerChunk, rd, [&](const ChunkKey& key, int dist) {
+        auto it = _chunks.find(key);
+        if (it != _chunks.end() && it->second.status != ChunkStatus::None)
+            return;
+        if (_genPendingSet.count(key))
+            return;
+        candidates.emplace_back(dist, key);
+    });
 
     // Сортируем кандидатов: ближние к игроку будут идти первыми
     std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -401,7 +391,6 @@ void ChunkManager::collectChunksToUnload(const ChunkKey& playerChunk)
     if (_paused)
         return;
 
-    int unloadDist = _cfg.streaming.renderDistance + _cfg.streaming.unloadMargin;
     for (auto it = _chunks.begin(); it != _chunks.end();)
     {
         const auto& key = it->first;
@@ -416,7 +405,7 @@ void ChunkManager::collectChunksToUnload(const ChunkKey& playerChunk)
             ++it;
             continue;
         }
-        if (chunkDistance(key, playerChunk) > unloadDist)
+        if (chunk_streaming::shouldUnload(key, playerChunk, _cfg.streaming.renderDistance, _cfg.streaming.unloadMargin))
         {
             entry.status = ChunkStatus::QueuedForUnload;
             const ChunkKey neighbors[] = {{key.x - 1, key.y, key.z}, {key.x + 1, key.y, key.z},
@@ -568,7 +557,7 @@ bool ChunkManager::scheduleMeshJob(const ChunkKey& key, ChunkEntry& entry)
     entry.dirty   = false;  // любая правка ПОСЛЕ снимка снова выставит флаг
     ++_meshInFlight;
 
-    _genQueue.pushMesh(std::move(job), key, chunkDistance(key, worldToChunk(_playerWorldPos)));
+    _genQueue.pushMesh(std::move(job), key, chunk_streaming::distance(key, worldToChunk(_playerWorldPos)));
     return true;
 }
 
@@ -588,7 +577,7 @@ void ChunkManager::processMeshResults(bool force)
     // Воркеры завершаются в произвольном порядке — ближние к игроку применяем первыми.
     const ChunkKey pc = worldToChunk(_playerWorldPos);
     std::sort(done.begin(), done.end(), [&](const auto& a, const auto& b) {
-        return chunkDistance(a->key, pc) < chunkDistance(b->key, pc);
+        return chunk_streaming::distance(a->key, pc) < chunk_streaming::distance(b->key, pc);
     });
 
     int applied = 0;
@@ -669,7 +658,7 @@ void ChunkManager::processReadyChunks(bool force)
     // Без сортировки чанки появлялись бы хаотично, игнорируя приоритет очереди.
     // Сортируем готовые чанки по расстоянию до текущей позиции игрока.
     std::sort(ready.begin(), ready.end(), [this](const auto& a, const auto& b) {
-        return chunkDistance(a.data->getKey(), _lastPlayerChunk) < chunkDistance(b.data->getKey(), _lastPlayerChunk);
+        return chunk_streaming::distance(a.data->getKey(), _lastPlayerChunk) < chunk_streaming::distance(b.data->getKey(), _lastPlayerChunk);
     });
 
     int processed = 0;
@@ -816,7 +805,7 @@ void ChunkManager::processDirtyChunks()
                 entry.dirty     = false;
                 continue;
             }
-            cands.emplace_back(chunkDistance(key, pc), key);
+            cands.emplace_back(chunk_streaming::distance(key, pc), key);
         }
         std::sort(cands.begin(), cands.end(),
                   [](const auto& a, const auto& b) { return a.first < b.first; });

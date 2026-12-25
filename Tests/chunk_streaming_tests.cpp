@@ -1,0 +1,27 @@
+#include "doctest.h"
+#include "ChunkStreaming.h"
+#include <set>
+#include <utility>
+
+TEST_CASE("Стриминг: видимые чанки и приоритет")
+{
+    const ChunkKey player{-3, 0, 7};
+    std::set<std::pair<int, int>> keys;
+    chunk_streaming::forEachVisible(player, 2, [&](const ChunkKey& key, int priority) {
+        CHECK(key.y == 0);
+        CHECK(priority == chunk_streaming::distance(key, player));
+        CHECK(priority <= 2);
+        keys.emplace(key.x, key.z);
+    });
+    CHECK(keys.size() == 25);
+    CHECK(keys.count({-5, 5}) == 1);
+    CHECK(keys.count({0, 7}) == 0);
+}
+
+TEST_CASE("Стриминг: запас удерживает чанки на границе")
+{
+    const ChunkKey player{0, 0, 0};
+    CHECK_FALSE(chunk_streaming::shouldUnload({3, 0, -3}, player, 2, 1));
+    CHECK(chunk_streaming::shouldUnload({4, 0, 0}, player, 2, 1));
+    CHECK(chunk_streaming::distance({-2, 0, 1}, player) == 2);
+}
