@@ -37,9 +37,7 @@ void ChunkManager::init(const Config& cfg)
 
     _scheduler.queue().maxSize = static_cast<size_t>(_cfg.streaming.maxQueueSize);
 
-    _terrainAtlas = chunkvisual::loadTerrainAtlas(_cfg.render, true);
-    AX_ASSERT(_terrainAtlas != nullptr && "Failed to create even fallback texture!");
-    chunkvisual::applyTextureFilter(_terrainAtlas, _cfg.render);
+    _visuals.initialize(_cfg.render);
 
     // Вынос запуска воркеров в отдельный метод
     startWorkers();
@@ -92,11 +90,7 @@ void ChunkManager::shutdown()
     }
     _store.clear();  // Полное закрытие мира освобождает журнал правок
 
-    // Освобождаем общий водный материал (retain в getOrCreateWaterMaterial)
-    AX_SAFE_RELEASE_NULL(_waterMaterial);
-
-    // Сбрасываем текстуру (она может быть удалена из кэша при context lost)
-    _terrainAtlas = nullptr;
+    _visuals.release();
 
     // Сброс флагов после полного уничтожения
     _paused = false;
@@ -171,25 +165,13 @@ void ChunkManager::resume()
     // Шаг 3: Проверяем, не потеряна ли текстура (context loss на мобильных).
     // На Desktop/GL контекст может быть пересоздан при сворачивании —
     // текстура станет невалидной. Пересоздаём из кэша.
-    if (!_terrainAtlas || _terrainAtlas->getPixelsWide() <= 0)
+    if (_visuals.restoreIfNeeded(_cfg.render))
     {
-        _terrainAtlas = chunkvisual::loadTerrainAtlas(_cfg.render, false);
-        chunkvisual::applyTextureFilter(_terrainAtlas, _cfg.render);
-        // Общий водный материал держит старую (невалидную) текстуру → сбрасываем,
-        // чтобы getOrCreateWaterMaterial пересоздал его с новым атласом.
-        AX_SAFE_RELEASE_NULL(_waterMaterial);
-        if (_terrainAtlas)
+        AXLOGW("ChunkManager: texture reloaded after context loss, marking all chunks dirty");
+        for (auto& [key, entry] : _store.entries())
         {
-            // Текстура обновлена, но материал чанков ссылается на старую.
-            // Нужно перестроить визуальные ноды для чанков с материалом.
-            AXLOGW("ChunkManager: texture reloaded after context loss, marking all chunks dirty");
-            for (auto& [key, entry] : _store.entries())
-            {
-                if (entry.status == ChunkStatus::Active && entry.visualNode)
-                {
-                    entry.dirty = true;
-                }
-            }
+            if (entry.status == ChunkStatus::Active && entry.visualNode)
+                entry.dirty = true;
         }
     }
 
@@ -394,14 +376,13 @@ const ChunkData* ChunkManager::activeNeighbor(const ChunkKey& key, int dx, int d
 ax::Node* ChunkManager::buildChunkVisualNode(const ChunkKey& key, ChunkData& data)
 {
     return chunkvisual::createTerrainNode(key, data, activeNeighbor(key, -1, 0), activeNeighbor(key, 1, 0),
-                                         activeNeighbor(key, 0, -1), activeNeighbor(key, 0, 1), _cfg, _terrainAtlas);
+                                         activeNeighbor(key, 0, -1), activeNeighbor(key, 0, 1), _cfg, _visuals.atlas());
 }
 
 ax::Node* ChunkManager::buildWaterVisualNode(const ChunkKey& key, ChunkData& data)
 {
-    return chunkvisual::createWaterNode(key, data, activeNeighbor(key, -1, 0), activeNeighbor(key, 1, 0),
+    return _visuals.createWater(key, data, activeNeighbor(key, -1, 0), activeNeighbor(key, 1, 0),
                                        activeNeighbor(key, 0, -1), activeNeighbor(key, 0, 1),
-                                       _terrainAtlas, _waterMaterial,
                                        static_cast<float>(_cfg.streaming.renderDistance * CHUNK_SIZE_X),
                                        FOG_START_FACTOR, FOG_END_FACTOR, WATER_NODE_TAG);
 }
@@ -523,7 +504,7 @@ void ChunkManager::processMeshResults(bool force)
         // GPU-ресурсы создаются только в главном потоке.
         if (job->truncated)
             AXLOGW("ChunkManager: voronoi mesh truncated (chunk {},{},{})", key.x, key.y, key.z);
-        ax::Node* node = chunkvisual::createJobNode(*job, _terrainAtlas, _cfg.world.voronoiTerrain, _cfg.render.pixelArtAA);
+        ax::Node* node = chunkvisual::createJobNode(*job, _visuals.atlas(), _cfg.world.voronoiTerrain, _cfg.render.pixelArtAA);
 
         // Заменяем старые ноды (старый меш виден до этого момента — без мерцания)
         if (e.visualNode && _onUnload)
@@ -866,7 +847,7 @@ void ChunkManager::setPixelArtAA(bool enabled)
 
     // 1) Сэмплер атласа: LINEAR_MIPMAP_LINEAR для AA-шейдера, иначе режим из конфига.
     //    Действует немедленно для всех нодов (текстура общая).
-    chunkvisual::applyTextureFilter(_terrainAtlas, _cfg.render);
+    _visuals.applySettings(_cfg.render);
 
     // 2) Помечаем активные чанки dirty — ноды пересоберутся в processDirtyChunks()
     //    уже с актуальным _cfg.render.pixelArtAA (с программой или на чистом UNLIT).

@@ -42,4 +42,30 @@ ax::Node* createWaterNode(const ChunkKey& key, const ChunkData& data,
                           const ChunkData* neighborZ0, const ChunkData* neighborZ1,
                           ax::Texture2D* atlas, ax::MeshMaterial*& material,
                           float maxDist, float fogStartFactor, float fogEndFactor, int tag);
+
+/// @brief Ресурсы визуализации чанков. Все операции выполняются в главном потоке.
+/// Атлас принадлежит кэшу Axmol, водный материал удерживается этим объектом.
+class ChunkVisualResources
+{
+public:
+    ChunkVisualResources() = default;
+    ChunkVisualResources(const ChunkVisualResources&) = delete;
+    ChunkVisualResources& operator=(const ChunkVisualResources&) = delete;
+
+    void initialize(const RenderSettings& settings);
+    /// @brief При потере контекста заменяет атлас и сбрасывает водный материал.
+    /// Возвращает true, если атлас восстановлен и ноды нужно перестроить.
+    bool restoreIfNeeded(const RenderSettings& settings);
+    void release();
+    void applySettings(const RenderSettings& settings);
+    ax::Texture2D* atlas() const noexcept { return _atlas; }
+    ax::Node* createWater(const ChunkKey& key, const ChunkData& data,
+                          const ChunkData* neighborX0, const ChunkData* neighborX1,
+                          const ChunkData* neighborZ0, const ChunkData* neighborZ1,
+                          float maxDist, float fogStartFactor, float fogEndFactor, int tag);
+
+private:
+    ax::Texture2D* _atlas = nullptr;
+    ax::MeshMaterial* _waterMaterial = nullptr;
+};
 }

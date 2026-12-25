@@ -135,6 +135,45 @@ ax::Node* createTerrainNode(const ChunkKey& key, const ChunkData& data,
     return chunkvisual::finishChunkNode(key, mesh, atlas, settings.world.voronoiTerrain, settings.render.pixelArtAA);
 }
 
+void ChunkVisualResources::initialize(const RenderSettings& settings)
+{
+    _atlas = loadTerrainAtlas(settings, true);
+    AX_ASSERT(_atlas != nullptr && "Failed to create even fallback texture!");
+    applySettings(settings);
+}
+
+bool ChunkVisualResources::restoreIfNeeded(const RenderSettings& settings)
+{
+    if (_atlas && _atlas->getPixelsWide() > 0)
+        return false;
+
+    _atlas = loadTerrainAtlas(settings, false);
+    applySettings(settings);
+    AX_SAFE_RELEASE_NULL(_waterMaterial);
+    return _atlas != nullptr;
+}
+
+void ChunkVisualResources::release()
+{
+    AX_SAFE_RELEASE_NULL(_waterMaterial);
+    // Атлас принадлежит кэшу текстур Axmol.
+    _atlas = nullptr;
+}
+
+void ChunkVisualResources::applySettings(const RenderSettings& settings)
+{
+    applyTextureFilter(_atlas, settings);
+}
+
+ax::Node* ChunkVisualResources::createWater(const ChunkKey& key, const ChunkData& data,
+                                           const ChunkData* neighborX0, const ChunkData* neighborX1,
+                                           const ChunkData* neighborZ0, const ChunkData* neighborZ1,
+                                           float maxDist, float fogStartFactor, float fogEndFactor, int tag)
+{
+    return createWaterNode(key, data, neighborX0, neighborX1, neighborZ0, neighborZ1,
+                           _atlas, _waterMaterial, maxDist, fogStartFactor, fogEndFactor, tag);
+}
+
 // =========================================================================
 //  finishChunkNode — нод чанка из готового меша (общая часть sync/async путей)
 // =========================================================================

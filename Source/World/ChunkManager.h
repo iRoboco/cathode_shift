@@ -32,6 +32,7 @@
 #include "WorldEdits.h"
 #include "ChunkStore.h"
 #include "ChunkJobScheduler.h"
+#include "ChunkVisuals.h"
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -245,7 +246,7 @@ public:
      * @note Используется рейкастером: при true прицел строится по реальной
      *       ячейке Вороного (voronoi::buildBlockFace), при false — по сетке.
      */
-    ax::Texture2D* getTerrainAtlas() const { return _terrainAtlas; }
+    ax::Texture2D* getTerrainAtlas() const { return _visuals.atlas(); }
 
     bool isVoronoiTerrain() const { return _cfg.world.voronoiTerrain; }
 
@@ -706,9 +707,7 @@ private:
     ChunkKey _lastPlayerChunk{0, 0, 0};  ///< Кэшированный чанк игрока для детектирования перемещения
     ax::Vec3 _playerWorldPos{0, 0, 0};   ///< Мировая позиция игрока (для тумана)
 
-    ax::Texture2D* _terrainAtlas = nullptr;  ///< Кэшированная текстура-атлас тайлов (загружается один раз)
-
-    ax::MeshMaterial* _waterMaterial = nullptr;  ///< Общий render-state-материал воды (lazy, retained)
+    chunkvisual::ChunkVisualResources _visuals;  ///< Атлас и общий материал воды
 
     /// @} // конец группы "Коллбеки и кэш"
 
