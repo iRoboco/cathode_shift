@@ -15,6 +15,7 @@
 #pragma once
 #include "axmol.h"
 #include "ChunkManager.h"
+#include "Core/VoxelRaycast.h"
 
 namespace ax::backend
 {
@@ -65,138 +66,16 @@ struct VoxelHit
 namespace VoxelRay
 {
 
-namespace detail
-{
-inline double safe_inv(double v) noexcept
-{
-    return (std::abs(v) < 1e-12) ? std::numeric_limits<double>::infinity() : 1.0 / v;
-}
-
-inline double tMaxInit(double origin, int step, double inv_dir) noexcept
-{
-    double boundary = (step > 0) ? std::ceil(origin) : std::floor(origin);
-    if (std::abs(boundary - origin) < 1e-9)
-        boundary += step;
-    return std::abs(boundary - origin) * std::abs(inv_dir);
-}
-}  // namespace detail
-
 template <typename IsSolidFn>
 std::optional<VoxelHit> castRay(const ax::Vec3& origin, const ax::Vec3& dir, float maxDistance, IsSolidFn&& isSolid)
 {
-    using namespace detail;
-
-    const double ox = origin.x, oy = origin.y, oz = origin.z;
-    const double dx = dir.x, dy = dir.y, dz = dir.z;
-    const double maxT = static_cast<double>(std::max(0.0f, maxDistance));
-
-    int vx = static_cast<int>(std::floor(ox));
-    int vy = static_cast<int>(std::floor(oy));
-    int vz = static_cast<int>(std::floor(oz));
-
-    if (isSolid(vx, vy, vz))
-    {
-        VoxelHit hit;
-        hit.bx      = vx;
-        hit.by      = vy;
-        hit.bz      = vz;
-        hit.hitPos  = origin;
-        hit.normal  = ax::Vec3::ZERO;
-        hit.t       = 0.0f;
-        hit.blockId = BLOCK_AIR;
-        return hit;
-    }
-
-    const int stepX = (dx > 0.0) ? 1 : (dx < 0.0 ? -1 : 0);
-    const int stepY = (dy > 0.0) ? 1 : (dy < 0.0 ? -1 : 0);
-    const int stepZ = (dz > 0.0) ? 1 : (dz < 0.0 ? -1 : 0);
-
-    const double inv_dx = safe_inv(dx);
-    const double inv_dy = safe_inv(dy);
-    const double inv_dz = safe_inv(dz);
-
-    const double tDeltaX = (stepX != 0) ? std::abs(inv_dx) : std::numeric_limits<double>::infinity();
-    const double tDeltaY = (stepY != 0) ? std::abs(inv_dy) : std::numeric_limits<double>::infinity();
-    const double tDeltaZ = (stepZ != 0) ? std::abs(inv_dz) : std::numeric_limits<double>::infinity();
-
-    double tMaxX = (stepX != 0) ? tMaxInit(ox, stepX, inv_dx) : std::numeric_limits<double>::infinity();
-    double tMaxY = (stepY != 0) ? tMaxInit(oy, stepY, inv_dy) : std::numeric_limits<double>::infinity();
-    double tMaxZ = (stepZ != 0) ? tMaxInit(oz, stepZ, inv_dz) : std::numeric_limits<double>::infinity();
-
-    int lastAxis = -1;
-
-    while (true)
-    {
-        double t;
-        if (tMaxX < tMaxY)
-        {
-            if (tMaxX < tMaxZ)
-            {
-                t = tMaxX;
-                if (t > maxT)
-                    break;
-                vx += stepX;
-                tMaxX += tDeltaX;
-                lastAxis = 0;
-            }
-            else
-            {
-                t = tMaxZ;
-                if (t > maxT)
-                    break;
-                vz += stepZ;
-                tMaxZ += tDeltaZ;
-                lastAxis = 2;
-            }
-        }
-        else
-        {
-            if (tMaxY < tMaxZ)
-            {
-                t = tMaxY;
-                if (t > maxT)
-                    break;
-                vy += stepY;
-                tMaxY += tDeltaY;
-                lastAxis = 1;
-            }
-            else
-            {
-                t = tMaxZ;
-                if (t > maxT)
-                    break;
-                vz += stepZ;
-                tMaxZ += tDeltaZ;
-                lastAxis = 2;
-            }
-        }
-
-        if (!isSolid(vx, vy, vz))
-            continue;
-
-        ax::Vec3 normal = ax::Vec3::ZERO;
-        if (lastAxis == 0)
-            normal.x = static_cast<float>(-stepX);
-        else if (lastAxis == 1)
-            normal.y = static_cast<float>(-stepY);
-        else
-            normal.z = static_cast<float>(-stepZ);
-
-        VoxelHit hit;
-        hit.bx = vx;
-        hit.by = vy;
-        hit.bz = vz;
-        hit.hitPos =
-            ax::Vec3{static_cast<float>(ox + dx * t), static_cast<float>(oy + dy * t), static_cast<float>(oz + dz * t)};
-        hit.normal  = normal;
-        hit.t       = static_cast<float>(t);
-        hit.blockId = BLOCK_AIR;
-        return hit;
-    }
-
-    return std::nullopt;
+    auto hit = voxel::castRay({origin.x, origin.y, origin.z}, {dir.x, dir.y, dir.z}, maxDistance, isSolid);
+    if (!hit)
+        return std::nullopt;
+    return VoxelHit{hit->x, hit->y, hit->z,
+                    {hit->position.x, hit->position.y, hit->position.z},
+                    {hit->normal.x, hit->normal.y, hit->normal.z}, hit->t, BLOCK_AIR};
 }
-
 // Оптимизация двойного getBlockAtWorldPos — кэшируем ID в лямбде
 inline std::optional<VoxelHit> castWorld(const ax::Vec3& origin,
                                          const ax::Vec3& dir,

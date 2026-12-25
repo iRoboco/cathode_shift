@@ -166,7 +166,7 @@ void VoxelRaycasterNode::update(float dt)
 
     _lastHit = VoxelRay::castWorld(eye, forward, _maxDist, _mgr);
 
-    if (!_lastHit.has_value() || _lastHit->t == 0.0f)
+    if (!_lastHit.has_value() || _lastHit->normal == ax::Vec3::ZERO)
     {
         hideAll();
         if (_onMiss)
@@ -867,7 +867,7 @@ bool VoxelRaycasterNode::breakBlock()
     if (!_lastHit.has_value() || !_mgr)
         return false;
     const VoxelHit& h = *_lastHit;
-    if (h.t == 0.0f)
+    if (h.normal == ax::Vec3::ZERO)
         return false;
     if (h.blockId == BLOCK_WATER)
         return false;  // Вода не разрушается через рейкастер
@@ -895,7 +895,7 @@ bool VoxelRaycasterNode::placeBlock(BlockId id)
     if (id == BLOCK_AIR)
         return false;
     const VoxelHit& h = *_lastHit;
-    if (h.t == 0.0f)
+    if (h.normal == ax::Vec3::ZERO)
         return false;
 
     // Проверка коллизии с капсулой игрока перед установкой блока
