@@ -25,7 +25,6 @@
 
 #pragma once
 #include "axmol.h"
-#include "Biome.h"
 #include "WorldSettings.h"
 #include "VoxelData.h"
 #include "ChunkWorkRevision.h"
@@ -34,19 +33,13 @@
 #include "ChunkStreamer.h"
 #include "ChunkJobScheduler.h"
 #include "ChunkVisuals.h"
-#include <condition_variable>
-#include <deque>
 #include <functional>
 #include <mutex>
-#include <thread>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 #include <memory>
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
-#include <queue>
+#include <utility>
 
 // ============================================================================
 /** @name Константы визуализации

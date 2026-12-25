@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "VoxelData.h"
 #include "WorldGenerator.h"
+#include <future>
 
 TEST_CASE("Voxel: мировые координаты на границах чанков")
 {
@@ -35,4 +36,24 @@ TEST_CASE("WorldGenerator: одинаковый ключ даёт одинако
     CHECK_FALSE(first.isAllAir());
     CHECK(first.maxFilledY() == second.maxFilledY());
     CHECK(first.rawBlocks() == second.rawBlocks());
+}
+
+TEST_CASE("WorldGenerator: параллельная генерация совпадает с последовательной")
+{
+    const ChunkKey key{-3, 0, 7};
+    ChunkData reference(key);
+    worldgen::generate(reference);
+    auto generate = [key] {
+        ChunkData chunk(key);
+        worldgen::generate(chunk);
+        return chunk;
+    };
+    auto first = std::async(std::launch::async, generate);
+    auto second = std::async(std::launch::async, generate);
+    auto a = first.get();
+    auto b = second.get();
+    CHECK(a.maxFilledY() == reference.maxFilledY());
+    CHECK(b.maxFilledY() == reference.maxFilledY());
+    CHECK(a.rawBlocks() == reference.rawBlocks());
+    CHECK(b.rawBlocks() == reference.rawBlocks());
 }

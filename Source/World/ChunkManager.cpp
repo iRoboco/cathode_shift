@@ -1,15 +1,11 @@
 #include "ChunkManager.h"
 #include "ChunkStreaming.h"
-#include "ChunkMeshBuilder.h"
 #include "ChunkMeshPipeline.h"
 #include "ChunkVisuals.h"
-#include "VoronoiMeshBuilder.h"
-#include "TextureFactory.h"
-#include "PerlinNoise.hpp"
-#include "renderer/backend/ProgramManager.h"
-#include "renderer/backend/ProgramState.h"
 #include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <iterator>
 #include <climits>
 #include <stdexcept>
 
