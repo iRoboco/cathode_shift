@@ -1,7 +1,7 @@
 #pragma once
 #include "axmol.h"
 #include "ChunkManager.h"
-#include "FirstPersonController.h"
+#include "Gameplay/Player/FirstPersonController.h"
 #include "VoxelRaycaster.h"
 
 class PauseOverlay;

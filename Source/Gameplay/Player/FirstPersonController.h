@@ -23,7 +23,7 @@
 
 #pragma once
 #include "axmol.h"
-#include "VoxelCollisionResolver.h"
+#include "Gameplay/Player/VoxelCollisionResolver.h"
 #include "ChunkManager.h"  // BlockId и BLOCK_AIR
 #include <memory>
 

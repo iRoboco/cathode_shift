@@ -1,7 +1,8 @@
 #pragma once
 #include "axmol.h"
 
-class ChunkManager;
+#include <functional>
+#include <utility>
 
 // ============================================================================
 /** @name Физические параметры игрока
@@ -108,7 +109,9 @@ public:
     /// @param chunkMgr Указатель на менеджер чанков для запросов блоков
     /// @note Ссылка хранится как const — резолвер только читает данные мира,
     ///       не модифицирует состояние ChunkManager.
-    explicit VoxelCollisionResolver(const ChunkManager* chunkMgr) : _chunkMgr(chunkMgr) {}
+    using SolidQuery = std::function<bool(const ax::Vec3&)>;
+    // Запрос твёрдой поверхности передаётся адаптером мира или тестовым окружением.
+    explicit VoxelCollisionResolver(SolidQuery solidQuery) : _solidQuery(std::move(solidQuery)) {}
 
     /// @brief Главный метод разрешения коллизий за кадр
     /// @param dt Дельта времени с прошлого кадра (секунды)
@@ -183,7 +186,7 @@ private:
      *  @{ */
     // ========================================================================
 
-    const ChunkManager* _chunkMgr;  ///< Ссылка на менеджер чанков (только чтение)
+    SolidQuery _solidQuery;
 
     /// @brief Порог для сравнения с нулём (защита от плавающей погрешности)
     /// @note Используется для пропуска осей с нулевой скоростью и обнуления малых скоростей

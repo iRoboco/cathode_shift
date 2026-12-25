@@ -1,5 +1,4 @@
 #include "VoxelCollisionResolver.h"
-#include "ChunkManager.h"
 #include <algorithm>
 #include <cmath>
 
@@ -15,7 +14,7 @@ CollisionResult VoxelCollisionResolver::resolve(float dt, const ax::Vec3& veloci
     // Явная инициализация нового поля
     result.hitCeiling = false;
 
-    if (dt <= 0.0f || !_chunkMgr)
+    if (dt <= 0.0f || !_solidQuery)
         return result;
 
     // Порядок проходов важен: Y первым для корректной гравитации и прыжков
@@ -63,7 +62,7 @@ CollisionResult VoxelCollisionResolver::resolve(float dt, const ax::Vec3& veloci
 bool VoxelCollisionResolver::isSolidAt(const ax::Vec3& worldPos) const
 {
     // Запрашиваем ID блока по мировым координатам
-    BlockId id = _chunkMgr->getBlockAtWorldPos(worldPos);
+
 
     /**
     @brief Проверка на препятствие для капсулы игрока.
@@ -71,7 +70,7 @@ bool VoxelCollisionResolver::isSolidAt(const ax::Vec3& worldPos) const
              Воздух (BLOCK_AIR && y >= SEA_LEVEL) и вода (BLOCK_WATER) трактуются как проходимые среды.
              Это позволяет игроку падать в воду и свободно перемещаться внутри неё.
     */
-    return id != BLOCK_AIR && id != BLOCK_WATER;
+    return _solidQuery && _solidQuery(worldPos);
 }
 
 // =========================================================================

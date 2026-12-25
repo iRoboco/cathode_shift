@@ -244,7 +244,10 @@ void FirstPersonController::update(float dt)
 
     if (!_collisionResolver && _chunkMgr)
     {
-        _collisionResolver = std::make_unique<VoxelCollisionResolver>(_chunkMgr);
+        _collisionResolver = std::make_unique<VoxelCollisionResolver>([mgr = _chunkMgr](const ax::Vec3& pos) {
+            const BlockId id = mgr->getBlockAtWorldPos(pos);
+            return id != BLOCK_AIR && id != BLOCK_WATER;
+        });
     }
 
     // === РЕЖИМ СВОБОДНОГО ПОЛЁТА (FreeFlight / Noclip) ===
