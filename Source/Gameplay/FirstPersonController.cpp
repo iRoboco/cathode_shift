@@ -1,5 +1,5 @@
 #include "FirstPersonController.h"
-#include "Core/PlayerMotion.h"
+#include "Gameplay/PlayerMotion.h"
 #include "ChunkManager.h"
 #include "VoxelRaycaster.h"
 #include <algorithm>

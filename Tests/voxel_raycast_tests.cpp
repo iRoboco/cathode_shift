@@ -1,5 +1,5 @@
 #include "doctest.h"
-#include "Core/VoxelRaycast.h"
+#include "Gameplay/VoxelRaycast.h"
 
 using voxel::RayVector;
 

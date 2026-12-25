@@ -1,5 +1,5 @@
 #include "doctest.h"
-#include "Core/PlayerMotion.h"
+#include "Gameplay/PlayerMotion.h"
 
 TEST_CASE("Движение: падение, прыжок и остановка")
 {

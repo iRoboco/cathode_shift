@@ -15,7 +15,7 @@
 #pragma once
 #include "axmol.h"
 #include "ChunkManager.h"
-#include "Core/VoxelRaycast.h"
+#include "Gameplay/VoxelRaycast.h"
 #include "Gameplay/VoxelHit.h"
 #include "Gameplay/VoxelTargetVisuals.h"
 #include <memory>
