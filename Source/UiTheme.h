@@ -89,6 +89,11 @@ inline void setup()
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
 
+    // Обрабатываем накопленные движения и колесо в текущем кадре, чтобы меню
+    // не продолжало воспроизводить старый ввод после задержки рендера.
+    // Быстрые нажатие и отпускание в одном кадре могут объединиться.
+    io.ConfigInputTrickleEventQueue = false;
+
     // arial.ttf содержит кириллицу — глифы растеризуются по требованию (ImGui 1.92).
     auto fontPath = FileUtils::getInstance()->fullPathForFilename("fonts/arial.ttf");
     if (!fontPath.empty())

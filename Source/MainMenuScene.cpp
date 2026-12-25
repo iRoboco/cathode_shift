@@ -182,7 +182,9 @@ void MainMenuScene::update(float dt)
 {
     // Параметрическое движение по окружности: x = cx + R·cos(θ), z = cz + R·sin(θ).
     // Высота фиксирована → стабильный вид «с птичьего полёта».
-    _orbitAngle += _orbitSpeed * dt;
+    // После сворачивания или долгого кадра не прокручиваем превью скачком.
+    const float frameDt = std::clamp(dt, 0.0f, 0.1f);
+    _orbitAngle = std::fmod(_orbitAngle + _orbitSpeed * frameDt, 2.0f * 3.14159265f);
     const float camX = _worldCenter.x + std::cos(_orbitAngle) * _orbitRadius;
     const float camZ = _worldCenter.z + std::sin(_orbitAngle) * _orbitRadius;
 
@@ -193,7 +195,7 @@ void MainMenuScene::update(float dt)
     }
 
     // === Анимация воды и желе ===
-    _animTime += dt;
+    _animTime += frameDt;
 
     // Базовая opacity воды (надводный режим, как в GameScene)
     uint8_t waterOpacity = static_cast<uint8_t>(165u + std::clamp(
