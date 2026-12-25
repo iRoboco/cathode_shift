@@ -16,6 +16,9 @@
 #include "axmol.h"
 #include "ChunkManager.h"
 #include "Core/VoxelRaycast.h"
+#include "Gameplay/VoxelHit.h"
+#include "Gameplay/VoxelTargetVisuals.h"
+#include <memory>
 
 namespace ax::backend
 {
@@ -32,32 +35,6 @@ class ProgramState;
 // ============================================================================
 //  VoxelHit
 // ============================================================================
-
-struct VoxelHit
-{
-    int bx, by, bz;
-    ax::Vec3 hitPos;
-    ax::Vec3 normal;
-    float t;
-    BlockId blockId;
-
-    int adjX() const noexcept { return bx + static_cast<int>(normal.x); }
-    int adjY() const noexcept { return by + static_cast<int>(normal.y); }
-    int adjZ() const noexcept { return bz + static_cast<int>(normal.z); }
-
-    ax::Vec3 adjacentCenter() const noexcept
-    {
-        return {static_cast<float>(adjX()) + 0.5f, static_cast<float>(adjY()) + 0.5f,
-                static_cast<float>(adjZ()) + 0.5f};
-    }
-
-    // Оператор сравнения для кэширования
-    bool operator==(const VoxelHit& o) const noexcept
-    {
-        return bx == o.bx && by == o.by && bz == o.bz && normal == o.normal;
-    }
-    bool operator!=(const VoxelHit& o) const noexcept { return !(*this == o); }
-};
 
 // ============================================================================
 //  namespace VoxelRay — stateless DDA
@@ -159,16 +136,16 @@ public:
     BlockInteractionMode getInteractionMode() const noexcept { return _mode; }
 
     // === Прогресс разрушения [0..1] ===
-    void setBreakProgress(float t) noexcept { _breakProgress = std::clamp(t, 0.0f, 1.0f); }
+    void setBreakProgress(float t) noexcept { if (_visuals) _visuals->setBreakProgress(t); }
 
     // === Цвета подсветки ===
-    void setFaceHighlightColor(const ax::Color4F& c) noexcept { _faceColor = c; }
-    void setPlacePreviewColor(const ax::Color4F& c) noexcept { _previewColor = c; }
-    void setBreakProgressColor(const ax::Color4F& c) noexcept { _breakColor = c; }
+    void setFaceHighlightColor(const ax::Color4F& c) noexcept { if (_visuals) _visuals->setFaceColor(c); }
+    void setPlacePreviewColor(const ax::Color4F& c) noexcept { if (_visuals) _visuals->setPreviewColor(c); }
+    void setBreakProgressColor(const ax::Color4F& c) noexcept { if (_visuals) _visuals->setBreakColor(c); }
 
     // Управление видимостью превью блока
-    void setPlacePreviewVisible(bool visible) noexcept { _placePreviewVisible = visible; }
-    bool isPlacePreviewVisible() const noexcept { return _placePreviewVisible; }
+    void setPlacePreviewVisible(bool visible) noexcept { if (_visuals) _visuals->setPreviewVisible(visible); }
+    bool isPlacePreviewVisible() const noexcept { return !_visuals || _visuals->isPreviewVisible(); }
 
     // Установка капсулы игрока для проверки коллизий
     void setPlayerCapsule(const PlayerCapsule* capsule) { _playerCapsule = capsule; }
@@ -188,148 +165,16 @@ public:
     void update(float dt) override;
 
 private:
-    // === Рендер компоненты ===
-    /// Тикает u_time/u_tintColor в шейдере прицела (те же часы, что у террейна)
-    void tickShaderUniforms();
-    void updateFaceHighlight(const VoxelHit& hit);
-    void updatePlacePreview(const VoxelHit& hit);
-    void updateBreakProgress(const VoxelHit& hit);
-
-    void hideFaceHighlight();
-    void hidePlacePreview();
-    void hideBreakProgress();
-    void hideAll();
-
-    // === Меш-билдинг ===
-    /// Воронои-путь: точный полигон видимой грани (nullptr → откат на сеточный квад)
-    ax::Mesh* createVoronoiFaceMesh(const VoxelHit& hit, float pushOut, float insetScale);
-    ax::Mesh* createFaceHighlightMesh(const VoxelHit& hit);
-    ax::Mesh* createPlacePreviewMesh(const VoxelHit& hit);
-    ax::Mesh* createBreakProgressMesh(const VoxelHit& hit, float progress);
-
-    // Материалы кэшируются отдельно. Применяются только после addMesh(),
-    // так как setMaterial() в Axmol работает только с существующими мешами в _meshes.
-    ax::Material* _highlightMaterial = nullptr;
-    ax::Material* _previewMaterial   = nullptr;
-    ax::Material* _breakMaterial     = nullptr;
-
-    ~VoxelRaycasterNode() override;  // Для безопасного release() кэшированных материалов
-
     static ax::Vec3 cameraForward(const ax::Camera* cam);
+    ~VoxelRaycasterNode() override;
 
-    // === Данные ===
     ax::Camera* _camera = nullptr;
-    ChunkManager* _mgr  = nullptr;
-    float _maxDist      = 8.0f;
-
+    ChunkManager* _mgr = nullptr;
+    float _maxDist = 8.0f;
     std::optional<VoxelHit> _lastHit;
     BlockInteractionMode _mode = BlockInteractionMode::Look;
-    float _breakProgress       = 0.0f;
-
-    // ============================================================================
-    //  Вспомогательный класс для динамических мешей.
-    //  Axmol::MeshRenderer не имеет публичного clear(), но хранит мешки в protected _meshes.
-    //  Наследуемся, чтобы безопасно очищать массивы и сбрасывать AABB без хаков.
-    // ============================================================================
-    class DynamicMeshRenderer : public ax::MeshRenderer
-    {
-    public:
-        // Очищает внутренние векторы мешей и данных вершин.
-        // ax::Vector::clear() автоматически вызывает release() для каждого элемента,
-        // поэтому утечек памяти не возникает.
-        void clearMeshes()
-        {
-            _meshes.clear();           // Очищает Vector<Mesh*>, вызывает release()
-            _meshVertexDatas.clear();  // Очищает Vector<MeshVertexData*>
-            _aabbDirty = true;         // Помечаем AABB как невалидный для пересчёта в следующем кадре
-        }
-    };
-
-    // Заменяем тип указателей на наш наследник
-    DynamicMeshRenderer* _faceHighlightRenderer = nullptr;
-    DynamicMeshRenderer* _placePreviewRenderer  = nullptr;
-    DynamicMeshRenderer* _breakProgressRenderer = nullptr;
-
-    // Кэш последнего хита для предотвращения пересоздания мешей каждый кадр
-    VoxelHit _lastFaceHighlightHit{};
-    bool _faceHighlightDirty = true;
-
-    // ============================================================================
-    //  Прицел по реальной грани (воронои/желе террейн)
-    //
-    //  Когда включён voronoiTerrain, геометрия подсветки и прогресса разрушения
-    //  строится voronoi::buildBlockFace() — точная ячейка Вороного + желейное
-    //  смещение. Анимация (дрожание желе, покачивание травы) повторяется шейдером
-    //  custom/highlight_* синхронно с террейном: _animTime тикает тем же dt,
-    //  что часы GameScene. Если программа не собрана — откат на сеточный квад.
-    // ============================================================================
-    ax::backend::ProgramState* _highlightPS = nullptr;  ///< retain'ится, общий для highlight
-    ax::backend::ProgramState* _breakPS     = nullptr;  ///< retain'ится, для прогресса
-    float _animTime = 0.0f;                             ///< часы анимации шейдера прицела
-    bool _faceMeshIsVoronoi  = false;                   ///< последний highlight-меш — воронои?
-    bool _breakMeshIsVoronoi = false;                   ///< последний progress-меш — воронои?
-
-    // Флаг видимости превью
-    bool _placePreviewVisible = true;
-
-    // Флаг для контроля единовременной инициализации кэшированных рендереров.
-    // Позволяет отделить этап настройки от этапа обновления в update().
-    bool _renderersInitialized = false;
-
-    // Указатель на капсулу игрока
     const PlayerCapsule* _playerCapsule = nullptr;
-
-    // Цвета
-    ax::Color4F _faceColor{1.0f, 1.0f, 1.0f, 0.25f};
-    ax::Color4F _previewColor{0.2f, 0.9f, 0.2f, 0.2f};
-    ax::Color4F _breakColor{1.0f, 0.3f, 0.1f, 0.5f};
-
-    ax::Texture2D* _terrainAtlas = nullptr;
-
+    std::unique_ptr<VoxelTargetVisuals> _visuals;
     HitCallback _onHit;
     MissCallback _onMiss;
-
-    // ============================================================================
-    //  Система частиц разрушения
-    // ============================================================================
-    struct BreakParticle
-    {
-        ax::Vec3 position;
-        ax::Vec3 velocity;
-        float lifetime;     // текущее оставшееся время жизни
-        float maxLifetime;  // изначальное время жизни
-        float size;         // размер кубика
-        BlockId blockId;
-        ax::MeshRenderer* renderer = nullptr;
-    };
-
-    struct BreakFragment
-    {
-        ax::Vec3 position;
-        ax::Vec3 velocity;
-        ax::Vec3 angularVelocity;  // вращение
-        ax::Vec3 rotation;
-        float lifetime;
-        float maxLifetime;
-        float size;
-        BlockId blockId;
-        ax::MeshRenderer* renderer = nullptr;
-    };
-
-    void updateParticles(float dt);
-    void spawnDustParticle(const VoxelHit& hit);
-    void spawnBreakFragments(const VoxelHit& hit);
-    void cleanupParticles();
-
-    ax::Mesh* createCubeMesh(float size, BlockId blockId);
-
-    std::vector<BreakParticle> _particles;
-    std::vector<BreakFragment> _fragments;
-
-    // Последний блок, для которого спавнились частицы
-    int _lastParticleSpawnBx = INT_MIN;
-    int _lastParticleSpawnBy = INT_MIN;
-    int _lastParticleSpawnBz = INT_MIN;
-    float _lastBreakProgress = 0.0f;
-    float _dustSpawnAccum    = 0.0f;  // накопитель для спавна пыли
 };
