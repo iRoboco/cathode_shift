@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Biome.h"
+#include "ChunkWorkRevision.h"
 #include "ChunkMeshBuilder.h"
 #include <atomic>
 #include <memory>
@@ -15,6 +16,7 @@
 struct MeshJob
 {
     ChunkKey key{};
+    ChunkWorkStamp stamp{};  ///< Состояние мира на момент снимка
     bool voronoi = false;
     biome::BiomeConfig biomes{};  ///< Копия конфига биомов на момент постановки задачи
 

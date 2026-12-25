@@ -27,6 +27,7 @@
 #include "axmol.h"
 #include "Biome.h"
 #include "VoxelData.h"
+#include "ChunkWorkRevision.h"
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -532,6 +533,10 @@ private:
         ///< Устанавливается при загрузке соседей: грани на стыке могут стать невидимыми
         bool dirty = false;
 
+        // Уникальные номера состояния и запроса не переиспользуются при повторной загрузке.
+        uint64_t revision = 0;
+        uint64_t generationRequest = 0;
+
         /// @brief Задача сборки меша «в полёте» (nullptr — нет). Доступ только из главного потока.
         /// Пока задача жива, новые для этого чанка не ставятся; dirty, выставленный за это время,
         /// переживёт применение результата и вызовет следующую пересборку.
@@ -560,6 +565,8 @@ private:
             int priority;                  ///< Меньше = раньше (расстояние до игрока, удвоенное; см. push/pushMesh)
             std::shared_ptr<MeshJob> mesh; ///< != nullptr → задача сборки меша, иначе — генерация чанка
 
+            ChunkGenerationStamp generation{};  ///< Метка запроса генерации
+
             // Инвертированное сравнение для превращения max-heap в min-heap:
             // если this.priority > other.priority, то this считается "меньшим",
             // и other (ближний чанк) поднимается на вершину кучи.
@@ -580,12 +587,12 @@ private:
          * @return true если задача добавлена, false если очередь генерации переполнена
          * @note Приоритет удваивается, чтобы между соседними расстояниями поместились задачи сборки мешей.
          */
-        bool push(const ChunkKey& k, int priority)
+        bool push(const ChunkKey& k, int priority, ChunkGenerationStamp generation = {})
         {
             std::lock_guard<std::mutex> lk(mtx);
             if (stop || genCount >= maxSize)
                 return false;  ///< Очередь генерации полна → сигнализируем вызывающему коду
-            queue.push({k, priority * 2, nullptr});
+            queue.push({k, priority * 2, nullptr, generation});
             ++genCount;
             cv.notify_one();  ///< Пробуждаем один ожидающий воркер
             return true;
@@ -856,6 +863,7 @@ private:
      * @return false, если задачу поставить нельзя сейчас (пауза, уже есть задача, лимит в полёте);
      *         вызывающий должен оставить/выставить entry.dirty, чтобы повторить позже.
      */
+    ChunkWorkStamp meshStamp(const ChunkKey& key, const ChunkEntry& entry) const;
     bool scheduleMeshJob(const ChunkKey& key, ChunkEntry& entry);
 
     /// @brief Помечает задачу чанка отменённой (воркер пропустит работу, результат будет отброшен).
@@ -918,6 +926,8 @@ private:
      *  @{ */
     // ========================================================================
 
+    uint64_t _worldEpoch = 0;  ///< Меняется при инициализации мира
+    uint64_t _workSerial = 0;  ///< Общий счётчик запросов и ревизий главного потока
     Config _cfg{};  ///< Активная конфигурация менеджера
 
     /// @brief Хеш-таблица всех известных чанков: ключ → ChunkEntry
@@ -932,7 +942,12 @@ private:
 
     /// @brief Очередь готовых чанков от воркеров к главному потоку
     ///< Запись: воркеры под _readyMtx, чтение: главный поток под _readyMtx
-    std::vector<std::unique_ptr<ChunkData>> _readyChunks;
+    struct ReadyChunk
+    {
+        std::unique_ptr<ChunkData> data;
+        ChunkGenerationStamp stamp;
+    };
+    std::vector<ReadyChunk> _readyChunks;
 
     /// @brief Множество чанков, ожидающих генерации (отслеживание "в работе")
     ///< Доступ только из главного потока для предотвращения дублирования задач

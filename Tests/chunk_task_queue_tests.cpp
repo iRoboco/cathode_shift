@@ -49,3 +49,14 @@ TEST_CASE("TaskQueue: остановка пробуждает ожидающег
     queue.signalStop(TaskQueue::StopMode::Cancel);
     CHECK_FALSE(worker.get());
 }
+
+TEST_CASE("TaskQueue: метка генерации сохраняется при передаче воркеру")
+{
+    TaskQueue queue;
+    const ChunkGenerationStamp stamp{7, 42};
+    REQUIRE(queue.push({1, 0, 0}, 0, stamp));
+    TaskQueue::Item item;
+    REQUIRE(queue.pop(item));
+    CHECK(item.generation.matches(stamp));
+    CHECK_FALSE(item.generation.matches({7, 43}));
+}

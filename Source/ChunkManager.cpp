@@ -28,6 +28,7 @@ void ChunkManager::init(const Config& cfg)
 {
     if (!isValidConfig(cfg))
         throw std::invalid_argument("Invalid ChunkManager configuration");
+    ++_worldEpoch;
     _cfg = cfg;
     _running.store(true, std::memory_order_release);
     // Инициализация флагов pause/resume
@@ -266,7 +267,7 @@ void ChunkManager::workerLoop()
         // где создаётся свой thread_local PerlinNoise.
         {
             std::lock_guard<std::mutex> lk(_readyMtx);
-            _readyChunks.push_back(std::move(chunk));
+            _readyChunks.push_back({std::move(chunk), item.generation});
         }
     }
 }
@@ -367,7 +368,8 @@ void ChunkManager::collectChunksToLoad(const ChunkKey& playerChunk)
     {
         // Сначала проверяем вместимость очереди.
         // Метод push() теперь возвращает bool, что позволяет безопасно откатить транзакцию.
-        if (!_genQueue.push(key, dist))
+        const ChunkGenerationStamp generation{_worldEpoch, ++_workSerial};
+        if (!_genQueue.push(key, dist, generation))
         {
             // Очередь переполнена → прерываем цикл текущего кадра.
             // Ближайшие чанки уже добавлены в приоритетную очередь первыми,
@@ -379,6 +381,7 @@ void ChunkManager::collectChunksToLoad(const ChunkKey& playerChunk)
         // try_emplace возвращает pair<iterator, bool>, где bool = true если запись новая.
         auto [it, inserted] = _chunks.try_emplace(key);
         auto& entry         = it->second;
+        entry.generationRequest = generation.request;
         entry.status        = ChunkStatus::QueuedForGen;
         entry.visualNode    = nullptr;
         entry.chunkData.reset();
@@ -415,6 +418,14 @@ void ChunkManager::collectChunksToUnload(const ChunkKey& playerChunk)
         if (chunkDistance(key, playerChunk) > unloadDist)
         {
             entry.status = ChunkStatus::QueuedForUnload;
+            const ChunkKey neighbors[] = {{key.x - 1, key.y, key.z}, {key.x + 1, key.y, key.z},
+                                          {key.x, key.y, key.z - 1}, {key.x, key.y, key.z + 1}};
+            for (const auto& nk : neighbors)
+            {
+                auto nit = _chunks.find(nk);
+                if (nit != _chunks.end() && nit->second.status == ChunkStatus::Active)
+                    nit->second.dirty = true;
+            }
             cancelMeshJob(entry);  // воркеру незачем собирать меш выгружаемого чанка
             _unloadQueue.push_back(key);
             ++it;
@@ -508,6 +519,21 @@ void ChunkManager::cancelMeshJob(ChunkEntry& entry)
     }
 }
 
+// Снимок зависимостей меша. Ревизии выдаются заново и при повторной загрузке чанка.
+ChunkWorkStamp ChunkManager::meshStamp(const ChunkKey& key, const ChunkEntry& entry) const
+{
+    ChunkWorkStamp stamp{_worldEpoch, entry.revision, {}};
+    const ChunkKey neighbors[] = {{key.x - 1, key.y, key.z}, {key.x + 1, key.y, key.z},
+                                  {key.x, key.y, key.z - 1}, {key.x, key.y, key.z + 1}};
+    for (size_t i = 0; i < 4; ++i)
+    {
+        auto it = _chunks.find(neighbors[i]);
+        if (it != _chunks.end() && it->second.status == ChunkStatus::Active && it->second.chunkData)
+            stamp.neighbors[i] = it->second.revision;
+    }
+    return stamp;
+}
+
 bool ChunkManager::scheduleMeshJob(const ChunkKey& key, ChunkEntry& entry)
 {
     if (_paused || !_cfg.asyncMeshing || !entry.chunkData)
@@ -519,6 +545,7 @@ bool ChunkManager::scheduleMeshJob(const ChunkKey& key, ChunkEntry& entry)
 
     auto job     = std::make_shared<MeshJob>();
     job->key     = key;
+    job->stamp   = meshStamp(key, entry);
     job->voronoi = _cfg.voronoiTerrain;
     job->biomes  = _cfg.biomes;
 
@@ -586,6 +613,12 @@ void ChunkManager::processMeshResults(bool force)
         if (job->cancelled.load(std::memory_order_relaxed) || e.status != ChunkStatus::Active || !e.chunkData)
             continue;
 
+        if (!job->stamp.matches(meshStamp(job->key, e)))
+        {
+            e.dirty = true;  // Снимок устарел, сохраняем старый узел до новой сборки
+            continue;
+        }
+
         const ChunkKey& key = job->key;
 
         // GPU-ресурсы создаются только в главном потоке.
@@ -622,7 +655,7 @@ void ChunkManager::processReadyChunks(bool force)
     if (_paused && !force)
         return;
 
-    std::vector<std::unique_ptr<ChunkData>> ready;
+    std::vector<ReadyChunk> ready;
     {
         std::lock_guard<std::mutex> lk(_readyMtx);
         if (_readyChunks.empty())
@@ -635,44 +668,30 @@ void ChunkManager::processReadyChunks(bool force)
     // Без сортировки чанки появлялись бы хаотично, игнорируя приоритет очереди.
     // Сортируем готовые чанки по расстоянию до текущей позиции игрока.
     std::sort(ready.begin(), ready.end(), [this](const auto& a, const auto& b) {
-        return chunkDistance(a->getKey(), _lastPlayerChunk) < chunkDistance(b->getKey(), _lastPlayerChunk);
+        return chunkDistance(a.data->getKey(), _lastPlayerChunk) < chunkDistance(b.data->getKey(), _lastPlayerChunk);
     });
 
     int processed = 0;
-    for (auto& chunkPtr : ready)
+    for (size_t i = 0; i < ready.size(); ++i)
     {
         if (processed >= _cfg.maxGenerationsPerFrame)
         {
             std::lock_guard<std::mutex> lk(_readyMtx);
             // Возвращаем непроцессированные чанки обратно в очередь для следующего кадра
-            _readyChunks.insert(_readyChunks.end(), std::make_move_iterator(ready.begin() + processed),
+            _readyChunks.insert(_readyChunks.end(), std::make_move_iterator(ready.begin() + static_cast<std::ptrdiff_t>(i)),
                                 std::make_move_iterator(ready.end()));
             break;
         }
 
-        const ChunkKey& key = chunkPtr->getKey();
-        auto it             = _chunks.find(key);
+        auto& result = ready[i];
+        const ChunkKey key = result.data->getKey();
+        auto it = _chunks.find(key);
+        if (it == _chunks.end() || it->second.status != ChunkStatus::QueuedForGen ||
+            !result.stamp.matches({_worldEpoch, it->second.generationRequest}))
+            continue;  // Старый результат не должен затронуть новый запрос того же ключа
 
-        // Лямбда-хелпер для отмены генерации устаревших/выгружаемых чанков
-        auto cancelGen = [&]() {
-            _genPendingSet.erase(key);
-            if (it != _chunks.end())
-            {
-                if (it->second.visualNode && _onUnload)
-                {
-                    _onUnload(it->second.visualNode, key);
-                    it->second.visualNode = nullptr;
-                }
-                it->second.status = ChunkStatus::None;
-            }
-        };
-
-        if (it == _chunks.end() || it->second.status == ChunkStatus::QueuedForUnload)
-        {
-            cancelGen();
-            continue;
-        }
-        it->second.chunkData = std::move(chunkPtr);
+        it->second.chunkData = std::move(result.data);
+        it->second.revision = ++_workSerial;
 
         // Используем isAllAir() для пропуска пустых чанков
         if (it->second.chunkData->isAllAir())
@@ -1057,7 +1076,10 @@ bool ChunkManager::setBlockAtWorldPos(const ax::Vec3& worldPos, BlockId id)
     if (lz < 0 || lz >= CHUNK_SIZE_Z)
         return false;
 
+    if (entry.chunkData->getBlock(lx, ly, lz) == id)
+        return true;
     entry.chunkData->setBlock(lx, ly, lz, id);
+    entry.revision = ++_workSerial;
     entry.dirty = true;
 
     // Помечаем соседние чанки dirty если блок на границе
