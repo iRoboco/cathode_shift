@@ -28,6 +28,7 @@
 #include "Biome.h"
 #include "VoxelData.h"
 #include "ChunkWorkRevision.h"
+#include "WorldEdits.h"
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -928,6 +929,7 @@ private:
 
     uint64_t _worldEpoch = 0;  ///< Меняется при инициализации мира
     uint64_t _workSerial = 0;  ///< Общий счётчик запросов и ревизий главного потока
+    WorldEdits _edits;  ///< Правки текущего мира, сохраняющиеся при выгрузке чанков
     Config _cfg{};  ///< Активная конфигурация менеджера
 
     /// @brief Хеш-таблица всех известных чанков: ключ → ChunkEntry

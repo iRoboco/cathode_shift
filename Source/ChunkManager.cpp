@@ -119,6 +119,7 @@ void ChunkManager::shutdown()
             _onUnload(entry.waterNode, key);
     }
     _chunks.clear();
+    _edits.clear();  // Полное закрытие мира освобождает журнал правок
 
     // Освобождаем общий водный материал (retain в getOrCreateWaterMaterial)
     AX_SAFE_RELEASE_NULL(_waterMaterial);
@@ -690,6 +691,8 @@ void ChunkManager::processReadyChunks(bool force)
             !result.stamp.matches({_worldEpoch, it->second.generationRequest}))
             continue;  // Старый результат не должен затронуть новый запрос того же ключа
 
+        // Применяем актуальные правки в главном потоке до публикации чанка.
+        _edits.apply(*result.data);
         it->second.chunkData = std::move(result.data);
         it->second.revision = ++_workSerial;
 
@@ -1076,8 +1079,10 @@ bool ChunkManager::setBlockAtWorldPos(const ax::Vec3& worldPos, BlockId id)
     if (lz < 0 || lz >= CHUNK_SIZE_Z)
         return false;
 
-    if (entry.chunkData->getBlock(lx, ly, lz) == id)
+    const BlockId previous = entry.chunkData->getBlock(lx, ly, lz);
+    if (previous == id)
         return true;
+    _edits.record(key, lx, ly, lz, previous, id);
     entry.chunkData->setBlock(lx, ly, lz, id);
     entry.revision = ++_workSerial;
     entry.dirty = true;
