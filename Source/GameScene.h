@@ -33,8 +33,9 @@ public:
     // Установка внешней ссылки на нод игрока (для HUD, инвентаря, сетевых систем)
     void setPlayerNode(ax::Node* player) { _playerNode = player; }
     ax::Vec3 getPlayerPosition() const;
-    std::vector<WorldEditRecord> getWorldEdits() const { return _chunkMgr.getWorldEdits(); }
-    bool restoreWorldEdits(const std::vector<WorldEditRecord>& records) { return _chunkMgr.restoreWorldEdits(records); }
+    /// @brief Собирает состояние сцены и записывает сохранение.
+    bool saveProgress() const;
+
 
     /// @brief Телепортирует игрока в указанную позицию (используется загрузкой сохранения).
     void setPlayerPosition(const ax::Vec3& pos);
@@ -60,6 +61,9 @@ protected:
     void onExit() override;
 
 private:
+    /// @brief Применяет сохранение до начала загрузки чанков.
+    bool loadProgress();
+
     void update(float dt) override;
     // Обработчик клавиатуры для перезапуска уровня
     void onKeyPressed(ax::EventKeyboard::KeyCode keyCode, ax::Event* event);

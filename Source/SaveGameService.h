@@ -1,24 +1,18 @@
 /**
  * @file SaveGameService.h
- * @brief Сохранение позиции игрока и журнала изменений блоков в JSON.
+ * @brief Чтение и запись данных сохранения.
  */
 #pragma once
 
-#include <string>
-
-class GameScene;
+struct SaveData;
 
 class SaveGameService
 {
 public:
-    /// @brief Сохранить текущее состояние сцены. @return true при успешной записи.
-    static bool saveGame(GameScene* scene);
-    /// @brief Загрузить состояние в сцену. @return true если файл найден и применён.
-    static bool loadGame(GameScene* scene);
+    /// @brief Записывает снимок состояния. Возвращает false при ошибке записи.
+    static bool saveGame(const SaveData& data);
+    /// @brief Читает снимок. При ошибке выходные данные остаются прежними.
+    static bool loadGame(SaveData& data);
     /// @brief Проверяет наличие файла сохранения.
     static bool hasSave();
-
-private:
-    /// @brief Абсолютный путь к файлу сохранения в writable-каталоге.
-    static std::string savePath();
 };

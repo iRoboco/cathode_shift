@@ -1,7 +1,6 @@
 #include "PauseOverlay.h"
 #include "GameScene.h"
 #include "SceneManager.h"
-#include "SaveGameService.h"
 #include "UiTheme.h"
 
 using namespace ax;
@@ -109,11 +108,11 @@ void PauseOverlay::onDrawPauseMenu()
         _owner->resumeGame();
 
     if (ui_theme::menuButton("Сохранить") && _owner)
-        SaveGameService::saveGame(_owner);
+        _owner->saveProgress();
 
     if (ui_theme::menuButton("Сохранить и выйти") && _owner)
     {
-        if (SaveGameService::saveGame(_owner))
+        if (_owner->saveProgress())
             SceneManager::goToMainMenu();
     }
 

@@ -1,6 +1,7 @@
 #include "GameScene.h"
 #include "PauseOverlay.h"
 #include "SaveGameService.h"
+#include "SaveData.h"
 #include "UiTheme.h"
 #include "PerlinNoise.hpp"
 #include "WorldGenerator.h"
@@ -48,11 +49,27 @@ GameScene* GameScene::createFromSave()
         ret->autorelease();
         // Применяем сохранённые данные поверх инициализированного мира.
         // При отсутствии/повреждении файла остаёмся на спавне по умолчанию.
-        SaveGameService::loadGame(ret);
+        ret->loadProgress();
         return ret;
     }
     AX_SAFE_DELETE(ret);
     return nullptr;
+}
+
+bool GameScene::saveProgress() const
+{
+    const ax::Vec3 pos = getPlayerPosition();
+    return SaveGameService::saveGame({pos.x, pos.y, pos.z, _chunkMgr.getWorldEdits()});
+}
+
+bool GameScene::loadProgress()
+{
+    SaveData data;
+    if (!SaveGameService::loadGame(data) || !_chunkMgr.restoreWorldEdits(data.edits))
+        return false;
+
+    setPlayerPosition({data.playerX, data.playerY, data.playerZ});
+    return true;
 }
 
 // =========================================================================

@@ -47,3 +47,18 @@ TEST_CASE("Журнал: некорректное восстановление �
     CHECK_FALSE(edits.restore(records));
     CHECK(edits.snapshot().size() == 1);
 }
+
+TEST_CASE("Сохранение: перенос старого формата в новый сохраняет позицию")
+{
+    SaveData legacy;
+    REQUIRE(decodeSaveData(R"({"version":1,"playerX":-12.5,"playerY":70,"playerZ":8})", legacy));
+    legacy.edits.push_back({{-1, 0, 2}, 15, 255, 0, BLOCK_AIR, BLOCK_DIRT});
+    SaveData restored;
+    REQUIRE(decodeSaveData(encodeSaveData(legacy), restored));
+    REQUIRE(restored.edits.size() == 1);
+    CHECK(restored.playerX == -12.5f);
+    CHECK(restored.playerY == 70.0f);
+    CHECK(restored.playerZ == 8.0f);
+    CHECK(restored.edits[0].key == ChunkKey{-1, 0, 2});
+    CHECK(restored.edits[0].current == BLOCK_DIRT);
+}
