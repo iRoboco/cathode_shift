@@ -58,3 +58,45 @@ TEST_CASE("Туман: ближние, переходные и дальние ч
     CHECK(middle <= 128);
     CHECK(chunkvisual::fogOpacity(100, 0, 0, 0.55f, 1.0f) == 255);
 }
+
+TEST_CASE("Кубический меш: интерливинговый буфер совпадает с учебным форматом")
+{
+    ChunkData chunk({0, 0, 0});
+    ChunkData neighbor({1, 0, 0});
+    chunk.setBlock(CHUNK_SIZE_X - 1, 38, 4, BLOCK_STONE);
+    chunk.setBlock(3, 38, 4, BLOCK_WATER);
+    neighbor.setBlock(0, 38, 4, BLOCK_STONE);
+
+    for (bool water : {false, true})
+    {
+        std::vector<ChunkVertex> legacy;
+        ChunkInterleavedVertices packed;
+        ax::IndexArray oldIndices, newIndices;
+        if (water)
+        {
+            buildWaterMesh(chunk, nullptr, &neighbor, nullptr, nullptr, legacy, oldIndices);
+            buildWaterMesh(chunk, nullptr, &neighbor, nullptr, nullptr, packed, newIndices);
+        }
+        else
+        {
+            buildChunkMesh(chunk, nullptr, &neighbor, nullptr, nullptr, legacy, oldIndices);
+            buildChunkMesh(chunk, nullptr, &neighbor, nullptr, nullptr, packed, newIndices);
+        }
+        REQUIRE_FALSE(legacy.empty());
+        REQUIRE(packed.data.size() == legacy.size() * ChunkInterleavedVertices::stride);
+        REQUIRE(oldIndices.size() == newIndices.size());
+        for (size_t i = 0; i < legacy.size(); ++i)
+        {
+            const auto& v = legacy[i];
+            const size_t base = i * ChunkInterleavedVertices::stride;
+            CHECK(packed.data[base] == v.x);
+            CHECK(packed.data[base + 1] == v.y);
+            CHECK(packed.data[base + 2] == v.z);
+            CHECK(packed.data[base + 3] == v.u);
+            CHECK(packed.data[base + 4] == v.v);
+        }
+        for (size_t i = 0; i < oldIndices.size(); ++i)
+            CHECK(oldIndices.at(i) == newIndices.at(i));
+    }
+    CHECK(createMesh(ChunkInterleavedVertices{}, ax::IndexArray{}, nullptr) == nullptr);
+}

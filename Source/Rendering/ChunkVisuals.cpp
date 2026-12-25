@@ -124,7 +124,7 @@ ax::Node* createTerrainNode(const ChunkKey& key, const ChunkData& data,
     }
     else
     {
-        std::vector<ChunkVertex> verts;
+        ChunkInterleavedVertices verts;
         buildChunkMesh(data, neighborX0, neighborX1, neighborZ0, neighborZ1, verts, inds);
         if (verts.empty())
             return nullptr;
@@ -284,7 +284,7 @@ ax::Node* createWaterNode(const ChunkKey& key, const ChunkData& data,
                           float maxDist, float fogStartFactor, float fogEndFactor, int tag)
 {
     // === Генерация геометрии воды ===
-    std::vector<ChunkVertex> verts;
+    ChunkInterleavedVertices verts;
     ax::IndexArray inds;
     buildWaterMesh(data, neighborX0, neighborX1, neighborZ0, neighborZ1, verts, inds);
     if (verts.empty())

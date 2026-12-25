@@ -1,5 +1,22 @@
 #include "ChunkMeshBuilder.h"
 
+// Вход уже упакован воркером как XYZ, UV. Axmol создаёт графические буферы
+// в главном потоке; промежуточные массивы позиций, нормалей и UV не нужны.
+ax::Mesh* createMesh(const ChunkInterleavedVertices& vertices, const ax::IndexArray& indices, ax::Texture2D* texture)
+{
+    if (vertices.empty() || indices.empty() || vertices.data.size() % ChunkInterleavedVertices::stride != 0)
+        return nullptr;
+
+    static const std::vector<ax::MeshVertexAttrib> attribs = {
+        {ax::backend::VertexFormat::FLOAT3, ax::shaderinfos::VertexKey::VERTEX_ATTRIB_POSITION},
+        {ax::backend::VertexFormat::FLOAT2, ax::shaderinfos::VertexKey::VERTEX_ATTRIB_TEX_COORD},
+    };
+    auto* mesh = ax::Mesh::create(vertices.data, ChunkInterleavedVertices::stride, indices, attribs);
+    if (mesh && texture)
+        mesh->setTexture(texture);
+    return mesh;
+}
+
 // ============================================================================
 
 /** @name Интеграция с Axmol
@@ -8,7 +25,7 @@
 /// @{
 
 /**
- * @brief Создаёт объект ax::Mesh из сырых вершин и индексов.
+ * @brief Учебная перегрузка с разделением атрибутов перед созданием ax::Mesh.
  *
  * @param vertices Вектор вершин формата ChunkVertex (интерливинг)
  * @param indices Индексный буфер ax::IndexArray (триангуляция)
@@ -17,7 +34,7 @@
  *
  * @details
  * ## Механизм деинтерливинга:
- * Axmol API требует раздельные массивы атрибутов для Mesh::create(),
+ * Эта перегрузка использует раздельные массивы атрибутов для Mesh::create(),
  * тогда как ChunkVertex хранит данные в интерливинговом формате.
  * Функция выполняет преобразование:
  *

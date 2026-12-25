@@ -30,7 +30,7 @@ struct MeshJob
     bool built     = false;  ///< Есть геометрия
     bool truncated = false;  ///< Воронои-меш усечён по kMaxVertices
     std::vector<float> vertices;             ///< Воронои-путь: интерливинг pos3+normal3+uv2+jelly2
-    std::vector<ChunkVertex> cubeVerts;      ///< Кубический путь
+    ChunkInterleavedVertices cubeVerts;      ///< Кубический путь: готовый буфер XYZ + UV
     ax::IndexArray indices;
 };
 

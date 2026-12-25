@@ -1,6 +1,22 @@
 #include "ChunkMeshBuilder.h"
 #include <algorithm>
 
+namespace
+{
+void appendQuad(std::vector<ChunkVertex>& out, const ChunkVertex& a, const ChunkVertex& b,
+                const ChunkVertex& c, const ChunkVertex& d)
+{
+    out.insert(out.end(), {a, b, c, d});
+}
+
+void appendQuad(ChunkInterleavedVertices& out, const ChunkVertex& a, const ChunkVertex& b,
+                const ChunkVertex& c, const ChunkVertex& d)
+{
+    out.data.insert(out.data.end(), {a.x, a.y, a.z, a.u, a.v, b.x, b.y, b.z, b.u, b.v,
+                                     c.x, c.y, c.z, c.u, c.v, d.x, d.y, d.z, d.u, d.v});
+}
+}
+
 // ============================================================================
 
 /** @name Вспомогательные функции
@@ -147,12 +163,13 @@ uint16_t getBlockTileIndex(uint16_t blockId, int face)
  * @note Функция не создаёт графические объекты — только подготавливает
  * сырые данные для последующей передачи в ax::Mesh::create().
  */
-void buildChunkMesh(const ChunkData& data,
+template <class Vertices>
+static void buildChunkMeshImpl(const ChunkData& data,
                            const ChunkData* neighborX0,
                            const ChunkData* neighborX1,
                            const ChunkData* neighborZ0,
                            const ChunkData* neighborZ1,
-                           std::vector<ChunkVertex>& vertices,
+                           Vertices& vertices,
                            ax::IndexArray& indices,
                            uint16_t defaultBlockUV)
 {
@@ -221,7 +238,7 @@ void buildChunkMesh(const ChunkData& data,
      */
     auto addFace = [&](const ChunkVertex& v0, const ChunkVertex& v1, const ChunkVertex& v2, const ChunkVertex& v3) {
         uint16_t baseIdx = static_cast<uint16_t>(vertices.size());  ///< Стартовый индекс для текущей грани
-        vertices.insert(vertices.end(), {v0, v1, v2, v3});
+        appendQuad(vertices, v0, v1, v2, v3);
 
         // Триангуляция: квад → 2 треугольника по диагонали v0→v2
         indices.emplace_back<uint16_t>(baseIdx + 0);
@@ -300,12 +317,13 @@ void buildChunkMesh(const ChunkData& data,
          контактирующие с воздухом. Использует кросс-чанковые проверки для бесшовного стыка.
          UV-координаты смещены для анимации в шейдере/коде.
 */
-void buildWaterMesh(const ChunkData& data,
+template <class Vertices>
+static void buildWaterMeshImpl(const ChunkData& data,
                            const ChunkData* neighborX0,
                            const ChunkData* neighborX1,
                            const ChunkData* neighborZ0,
                            const ChunkData* neighborZ1,
-                           std::vector<ChunkVertex>& vertices,
+                           Vertices& vertices,
                            ax::IndexArray& indices)
 {
     constexpr int CX = CHUNK_SIZE_X;
@@ -323,7 +341,7 @@ void buildWaterMesh(const ChunkData& data,
     */
     auto addFace = [&](const ChunkVertex& v0, const ChunkVertex& v1, const ChunkVertex& v2, const ChunkVertex& v3) {
         uint16_t base = static_cast<uint16_t>(vertices.size());
-        vertices.insert(vertices.end(), {v0, v1, v2, v3});
+        appendQuad(vertices, v0, v1, v2, v3);
         // Разбиение квада на 2 треугольника
         indices.emplace_back<uint16_t>(base + 0);
         indices.emplace_back<uint16_t>(base + 1);
@@ -403,3 +421,31 @@ void buildWaterMesh(const ChunkData& data,
 
 /// @}
 /// @}
+
+void buildChunkMesh(const ChunkData& data, const ChunkData* x0, const ChunkData* x1,
+                    const ChunkData* z0, const ChunkData* z1, std::vector<ChunkVertex>& vertices,
+                    ax::IndexArray& indices, uint16_t defaultBlockUV)
+{
+    buildChunkMeshImpl(data, x0, x1, z0, z1, vertices, indices, defaultBlockUV);
+}
+
+void buildChunkMesh(const ChunkData& data, const ChunkData* x0, const ChunkData* x1,
+                    const ChunkData* z0, const ChunkData* z1, ChunkInterleavedVertices& vertices,
+                    ax::IndexArray& indices, uint16_t defaultBlockUV)
+{
+    buildChunkMeshImpl(data, x0, x1, z0, z1, vertices, indices, defaultBlockUV);
+}
+
+void buildWaterMesh(const ChunkData& data, const ChunkData* x0, const ChunkData* x1,
+                    const ChunkData* z0, const ChunkData* z1, std::vector<ChunkVertex>& vertices,
+                    ax::IndexArray& indices)
+{
+    buildWaterMeshImpl(data, x0, x1, z0, z1, vertices, indices);
+}
+
+void buildWaterMesh(const ChunkData& data, const ChunkData* x0, const ChunkData* x1,
+                    const ChunkData* z0, const ChunkData* z1, ChunkInterleavedVertices& vertices,
+                    ax::IndexArray& indices)
+{
+    buildWaterMeshImpl(data, x0, x1, z0, z1, vertices, indices);
+}

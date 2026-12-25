@@ -113,12 +113,15 @@ void VoxelTargetVisuals::updateDust(float dt, const VoxelHit& hit)
 // ============================================================================
 ax::Mesh* VoxelTargetVisuals::createCubeMesh(float size, BlockId blockId)
 {
-    std::vector<ChunkVertex> verts;
+    ChunkInterleavedVertices verts;
     ax::IndexArray inds;
 
     auto addFace = [&](const ChunkVertex& v0, const ChunkVertex& v1, const ChunkVertex& v2, const ChunkVertex& v3) {
         uint16_t base = static_cast<uint16_t>(verts.size());
-        verts.insert(verts.end(), {v0, v1, v2, v3});
+        verts.push(v0);
+        verts.push(v1);
+        verts.push(v2);
+        verts.push(v3);
         inds.emplace_back<uint16_t>(base + 0);
         inds.emplace_back<uint16_t>(base + 1);
         inds.emplace_back<uint16_t>(base + 2);
@@ -478,7 +481,7 @@ ax::Mesh* VoxelTargetVisuals::createPlacePreviewMesh(const VoxelHit& hit)
     }
 
     // Ортогональный режим использует сеточные грани и тайл каждой стороны.
-    std::vector<ChunkVertex> verts;
+    ChunkInterleavedVertices verts;
     ax::IndexArray indices;
     static constexpr int corners[6][4][3] = {
         {{1,0,0},{1,1,0},{1,1,1},{1,0,1}}, {{0,0,1},{0,1,1},{0,1,0},{0,0,0}},
@@ -495,7 +498,7 @@ ax::Mesh* VoxelTargetVisuals::createPlacePreviewMesh(const VoxelHit& hit)
         for (int i = 0; i < 4; ++i)
         {
             const auto& c = corners[face][i];
-            verts.push_back({bx + float(c[0]), by + float(c[1]), bz + float(c[2]),
+            verts.push({bx + float(c[0]), by + float(c[1]), bz + float(c[2]),
                              i < 2 ? uv[0] : uv[2], (i == 0 || i == 3) ? uv[1] : uv[3]});
         }
         for (int i : {0, 1, 2, 0, 2, 3})
