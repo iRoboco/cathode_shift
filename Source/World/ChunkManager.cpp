@@ -31,12 +31,11 @@ void ChunkManager::init(const Config& cfg)
         throw std::invalid_argument("Invalid ChunkManager configuration");
     ++_worldEpoch;
     _cfg = cfg;
-    _running.store(true, std::memory_order_release);
     // Инициализация флагов pause/resume
     _paused      = false;
     _initialized = true;
 
-    _genQueue.maxSize = static_cast<size_t>(_cfg.streaming.maxQueueSize);
+    _scheduler.queue().maxSize = static_cast<size_t>(_cfg.streaming.maxQueueSize);
 
     // Атлас террейна: процедурная генерация из сида (TextureFactory.h) или прежний PNG.
     _terrainAtlas = _cfg.render.proceduralTextures
@@ -67,14 +66,7 @@ void ChunkManager::init(const Config& cfg)
 // =========================================================================
 void ChunkManager::startWorkers()
 {
-    // Защита: не запускать дублирующие потоки
-    if (!_workers.empty())
-        return;
-
-    _running.store(true, std::memory_order_release);
-
-    for (int i = 0; i < _cfg.streaming.workerThreadCount; ++i)
-        _workers.emplace_back(&ChunkManager::workerLoop, this);
+    _scheduler.start(_cfg.streaming.workerThreadCount, [this] { workerLoop(); });
 }
 
 // =========================================================================
@@ -87,14 +79,8 @@ void ChunkManager::shutdown()
     _initialized = false;
 
     // Останавливаем воркеры
-    _running.store(false, std::memory_order_release);
-    _genQueue.signalStop(TaskQueue::StopMode::Cancel);
-
-    for (auto& t : _workers)
-        if (t.joinable())
-            t.join();
-    _workers.clear();
-    _genQueue.clearAndReset();
+    _scheduler.stop(ChunkJobScheduler::TaskQueue::StopMode::Cancel);
+    _scheduler.queue().clearAndReset();
 
     // Очищаем очереди
     {
@@ -144,15 +130,7 @@ void ChunkManager::pause()
 
     // Шаг 1: Останавливаем приём новых задач в очередь генерации.
     // Воркеры завершат текущие и ожидающие задачи, затем выйдут из pop().
-    _genQueue.signalStop(TaskQueue::StopMode::Drain);
-
-    // Шаг 2: Дожидаемся завершения всех воркеров.
-    // Это БЛОКИРУЮЩИЙ вызов, но при сворачивании приложения
-    // задержка в несколько мс допустима — рендер уже остановлен.
-    for (auto& t : _workers)
-        if (t.joinable())
-            t.join();
-    _workers.clear();
+    _scheduler.stop(ChunkJobScheduler::TaskQueue::StopMode::Drain);
 
     // Шаг 3: Обрабатываем чанки, которые воркеры успели сгенерировать
     // до остановки. Без этого при resume они будут «потеряны» в _readyChunks.
@@ -179,9 +157,7 @@ void ChunkManager::pause()
     // Шаг 4: Очищаем очередь генерации (при resume заполним заново).
     // НЕ очищаем _store.entries() — это ядро данных.
     // Используем clearAndReset вместо прямого доступа к полям. Сбрасываем флаг для будущего resume
-    // _genQueue.queue.clear(); // TODO проверить как работало до и как теперь
-    // _genQueue.stop = false;
-    _genQueue.clearAndReset();
+    _scheduler.queue().clearAndReset();
     _genPendingSet.clear();
 
     AXLOGI("ChunkManager: paused, {} chunks preserved", _store.entries().size());
@@ -198,7 +174,6 @@ void ChunkManager::resume()
     _paused = false;
 
     // Шаг 1: Перезапускаем воркеры.
-    // _running всё ещё true (не сбрасывался при pause),
     // очередь уже очищена от stop-флага.
     startWorkers();
 
@@ -243,8 +218,8 @@ void ChunkManager::resume()
 // =========================================================================
 void ChunkManager::workerLoop()
 {
-    TaskQueue::Item item;
-    while (_genQueue.pop(item))
+    ChunkJobScheduler::TaskQueue::Item item;
+    while (_scheduler.queue().pop(item))
     {
         // --- Сборка меша (общая очередь и те же воркеры, что у генерации) ---
         if (item.mesh)
@@ -359,7 +334,7 @@ void ChunkManager::collectChunksToLoad(const ChunkKey& playerChunk)
         // Сначала проверяем вместимость очереди.
         // Метод push() теперь возвращает bool, что позволяет безопасно откатить транзакцию.
         const ChunkGenerationStamp generation{_worldEpoch, ++_workSerial};
-        if (!_genQueue.push(key, dist, generation))
+        if (!_scheduler.queue().push(key, dist, generation))
         {
             // Очередь переполнена → прерываем цикл текущего кадра.
             // Ближайшие чанки уже добавлены в приоритетную очередь первыми,
@@ -556,7 +531,7 @@ bool ChunkManager::scheduleMeshJob(const ChunkKey& key, ChunkEntry& entry)
     entry.dirty   = false;  // любая правка ПОСЛЕ снимка снова выставит флаг
     ++_meshInFlight;
 
-    _genQueue.pushMesh(std::move(job), key, chunk_streaming::distance(key, worldToChunk(_playerWorldPos)));
+    _scheduler.queue().pushMesh(std::move(job), key, chunk_streaming::distance(key, worldToChunk(_playerWorldPos)));
     return true;
 }
 

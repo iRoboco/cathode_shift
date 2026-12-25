@@ -1,14 +1,8 @@
 #include "doctest.h"
-#include "ChunkManager.h"
+#include "ChunkJobScheduler.h"
 #include <future>
 
-// Проверяем очередь без создания нод и графического контекста Axmol.
-struct ChunkManagerTestAccess
-{
-    using TaskQueue = ChunkManager::TaskQueue;
-};
-
-using TaskQueue = ChunkManagerTestAccess::TaskQueue;
+using TaskQueue = ChunkJobScheduler::TaskQueue;
 
 TEST_CASE("TaskQueue: Drain завершает ожидающие задачи по приоритету")
 {
@@ -59,4 +53,24 @@ TEST_CASE("TaskQueue: метка генерации сохраняется пр�
     REQUIRE(queue.pop(item));
     CHECK(item.generation.matches(stamp));
     CHECK_FALSE(item.generation.matches({7, 43}));
+}
+
+TEST_CASE("Планировщик: завершение и повторный запуск воркеров")
+{
+    ChunkJobScheduler scheduler;
+    std::atomic<int> processed{0};
+    auto loop = [&] {
+        TaskQueue::Item item;
+        while (scheduler.queue().pop(item))
+            ++processed;
+    };
+    REQUIRE(scheduler.queue().push({1, 0, 0}, 0));
+    scheduler.start(2, loop);
+    scheduler.stop(TaskQueue::StopMode::Drain);
+    CHECK(processed == 1);
+    scheduler.queue().clearAndReset();
+    REQUIRE(scheduler.queue().push({2, 0, 0}, 0));
+    scheduler.start(1, loop);
+    scheduler.stop(TaskQueue::StopMode::Drain);
+    CHECK(processed == 2);
 }
