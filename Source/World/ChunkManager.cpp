@@ -381,21 +381,6 @@ void ChunkManager::cancelMeshJob(ChunkEntry& entry)
     ChunkJobScheduler::cancelMesh(entry.meshJob);
 }
 
-// Снимок зависимостей меша. Ревизии выдаются заново и при повторной загрузке чанка.
-ChunkWorkStamp ChunkManager::meshStamp(const ChunkKey& key, const ChunkEntry& entry) const
-{
-    ChunkWorkStamp stamp{_worldEpoch, entry.revision, {}};
-    const ChunkKey neighbors[] = {{key.x - 1, key.y, key.z}, {key.x + 1, key.y, key.z},
-                                  {key.x, key.y, key.z - 1}, {key.x, key.y, key.z + 1}};
-    for (size_t i = 0; i < 4; ++i)
-    {
-        auto it = _store.entries().find(neighbors[i]);
-        if (it != _store.entries().end() && it->second.status == ChunkStatus::Active && it->second.chunkData)
-            stamp.neighbors[i] = it->second.revision;
-    }
-    return stamp;
-}
-
 bool ChunkManager::scheduleMeshJob(const ChunkKey& key, ChunkEntry& entry)
 {
     if (_paused || !_cfg.streaming.asyncMeshing || !entry.chunkData)
@@ -407,23 +392,16 @@ bool ChunkManager::scheduleMeshJob(const ChunkKey& key, ChunkEntry& entry)
 
     auto job     = std::make_shared<MeshJob>();
     job->key     = key;
-    job->stamp   = meshStamp(key, entry);
     job->voronoi = _cfg.world.voronoiTerrain;
     job->biomes  = _cfg.world.biomes;
 
-    // Снимок: копия блоков. ~131 КБ на чанк (uint16_t × 16·256·16) — memcpy порядка десятков мкс.
-    job->self = std::make_unique<ChunkData>(*entry.chunkData);
-
-    auto snapshotNeighbor = [&](int dx, int dz) -> std::unique_ptr<ChunkData> {
-        auto nit = _store.entries().find(ChunkKey{key.x + dx, key.y, key.z + dz});
-        if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active && nit->second.chunkData)
-            return std::make_unique<ChunkData>(*nit->second.chunkData);
-        return nullptr;
-    };
-    job->nbX0 = snapshotNeighbor(-1, 0);
-    job->nbX1 = snapshotNeighbor(1, 0);
-    job->nbZ0 = snapshotNeighbor(0, -1);
-    job->nbZ1 = snapshotNeighbor(0, 1);
+    auto snapshot = _store.snapshotMesh(key, entry, _worldEpoch);
+    job->stamp = snapshot.stamp;
+    job->self = std::move(snapshot.self);
+    job->nbX0 = std::move(snapshot.nbX0);
+    job->nbX1 = std::move(snapshot.nbX1);
+    job->nbZ0 = std::move(snapshot.nbZ0);
+    job->nbZ1 = std::move(snapshot.nbZ1);
 
     if (!_scheduler.submitMesh(job, key, chunk_streaming::distance(key, worldToChunk(_playerWorldPos))))
         return false;  // Очередь остановлена, запись остаётся dirty для повторной попытки.
@@ -476,7 +454,7 @@ void ChunkManager::processMeshResults(bool force)
         if (job->cancelled.load(std::memory_order_relaxed) || e.status != ChunkStatus::Active || !e.chunkData)
             continue;
 
-        if (!job->stamp.matches(meshStamp(job->key, e)))
+        if (!job->stamp.matches(_store.meshStamp(job->key, e, _worldEpoch)))
         {
             e.dirty = true;  // Снимок устарел, сохраняем старый узел до новой сборки
             continue;

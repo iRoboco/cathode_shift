@@ -63,3 +63,35 @@ void ChunkStore::markBoundaryNeighborsDirty(const ChunkKey& key, int x, int y, i
         }
     }
 }
+
+ChunkWorkStamp ChunkStore::meshStamp(const ChunkKey& key, const ChunkEntry& entry, uint64_t epoch) const
+{
+    ChunkWorkStamp stamp{epoch, entry.revision, {}};
+    const auto neighbors = chunk_streaming::horizontalNeighbors(key);
+    for (size_t i = 0; i < neighbors.size(); ++i)
+    {
+        const auto* neighbor = findActive(neighbors[i]);
+        if (neighbor && neighbor->chunkData)
+            stamp.neighbors[i] = neighbor->revision;
+    }
+    return stamp;
+}
+
+ChunkMeshSnapshot ChunkStore::snapshotMesh(const ChunkKey& key, const ChunkEntry& entry, uint64_t epoch) const
+{
+    ChunkMeshSnapshot snapshot;
+    snapshot.stamp = meshStamp(key, entry, epoch);
+    if (entry.chunkData)
+        snapshot.self = std::make_unique<ChunkData>(*entry.chunkData);
+
+    auto copyNeighbor = [&](const ChunkKey& neighborKey) -> std::unique_ptr<ChunkData> {
+        const auto* neighbor = findActive(neighborKey);
+        return neighbor && neighbor->chunkData ? std::make_unique<ChunkData>(*neighbor->chunkData) : nullptr;
+    };
+    const auto neighbors = chunk_streaming::horizontalNeighbors(key);
+    snapshot.nbX0 = copyNeighbor(neighbors[0]);
+    snapshot.nbX1 = copyNeighbor(neighbors[1]);
+    snapshot.nbZ0 = copyNeighbor(neighbors[2]);
+    snapshot.nbZ1 = copyNeighbor(neighbors[3]);
+    return snapshot;
+}

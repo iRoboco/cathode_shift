@@ -614,7 +614,6 @@ private:
      * @return false, если задачу поставить нельзя сейчас (пауза, уже есть задача, лимит в полёте);
      *         вызывающий должен оставить/выставить entry.dirty, чтобы повторить позже.
      */
-    ChunkWorkStamp meshStamp(const ChunkKey& key, const ChunkEntry& entry) const;
     bool scheduleMeshJob(const ChunkKey& key, ChunkEntry& entry);
 
     /// @brief Помечает задачу чанка отменённой (воркер пропустит работу, результат будет отброшен).

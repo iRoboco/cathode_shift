@@ -51,3 +51,38 @@ TEST_CASE("Хранилище: обновление только активны�
     CHECK(store.entries().at(front).dirty);
     CHECK_FALSE(store.entries().at(right).dirty);
 }
+
+TEST_CASE("Хранилище: снимок меша независим и учитывает ревизии соседей")
+{
+    ChunkStore store;
+    const ChunkKey key{0, 0, 0};
+    const ChunkKey left{-1, 0, 0};
+    const ChunkKey right{1, 0, 0};
+    auto& center = store.entries()[key];
+    center.status = ChunkStatus::Active;
+    center.revision = 10;
+    center.chunkData = std::make_unique<ChunkData>(key);
+    center.chunkData->setBlock(1, 2, 3, BLOCK_STONE);
+    auto& neighbor = store.entries()[left];
+    neighbor.status = ChunkStatus::Active;
+    neighbor.revision = 20;
+    neighbor.chunkData = std::make_unique<ChunkData>(left);
+    neighbor.chunkData->setBlock(1, 2, 3, BLOCK_DIRT);
+    store.entries()[right].status = ChunkStatus::QueuedForUnload;
+
+    auto snapshot = store.snapshotMesh(key, center, 7);
+    REQUIRE(snapshot.self);
+    REQUIRE(snapshot.nbX0);
+    CHECK_FALSE(snapshot.nbX1);
+    CHECK(snapshot.stamp.neighbors[0] == 20);
+    CHECK(snapshot.stamp.neighbors[1] == 0);
+    CHECK(snapshot.stamp.matches(store.meshStamp(key, center, 7)));
+
+    center.chunkData->setBlock(1, 2, 3, BLOCK_AIR);
+    neighbor.revision = 21;
+    store.entries().erase(left);
+    CHECK(snapshot.self->getBlock(1, 2, 3) == BLOCK_STONE);
+    CHECK(snapshot.nbX0->getBlock(1, 2, 3) == BLOCK_DIRT);
+    CHECK_FALSE(snapshot.stamp.matches(store.meshStamp(key, center, 7)));
+    CHECK_FALSE(snapshot.stamp.matches(store.meshStamp(key, center, 8)));
+}

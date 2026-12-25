@@ -1,6 +1,7 @@
 #pragma once
 
 #include "WorldEdits.h"
+#include "ChunkWorkRevision.h"
 #include <memory>
 #include <unordered_map>
 
@@ -49,6 +50,13 @@ struct ChunkEntry
 };
 
 
+/// @brief Независимые копии данных для фоновой сборки меша.
+struct ChunkMeshSnapshot
+{
+    ChunkWorkStamp stamp{};
+    std::unique_ptr<ChunkData> self, nbX0, nbX1, nbZ0, nbZ1;
+};
+
 // Хранилище главного потока. Ноды и задачи освобождаются менеджером
 // до удаления записи. Журнал сохраняется при выгрузке отдельных чанков.
 class ChunkStore
@@ -60,6 +68,10 @@ public:
     const ChunkEntry* findActive(const ChunkKey& key) const noexcept;
     void markNeighborsDirty(const ChunkKey& key);
     void markBoundaryNeighborsDirty(const ChunkKey& key, int x, int y, int z);
+    /// @brief Ревизии центра и активных соседей в порядке X-, X+, Z-, Z+.
+    ChunkWorkStamp meshStamp(const ChunkKey& key, const ChunkEntry& entry, uint64_t epoch) const;
+    /// @brief Копирует данные в главном потоке. Снимок не зависит от дальнейшей выгрузки чанков.
+    ChunkMeshSnapshot snapshotMesh(const ChunkKey& key, const ChunkEntry& entry, uint64_t epoch) const;
     void clear();
     void applyEdits(ChunkData& data) const;
     void recordEdit(const ChunkKey& key, int x, int y, int z, BlockId before, BlockId after);
