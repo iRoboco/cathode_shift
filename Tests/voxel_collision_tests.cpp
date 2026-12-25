@@ -1,5 +1,5 @@
 #include "doctest.h"
-#include "Gameplay/Player/VoxelCollisionResolver.h"
+#include "Gameplay/VoxelCollisionResolver.h"
 #include <cmath>
 
 TEST_CASE("Коллизии: пол и потолок в искусственном мире")

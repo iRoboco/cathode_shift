@@ -30,7 +30,7 @@ class ProgramState;
 #include <cstdint>
 #include <cmath>
 #include <limits>
-#include "Gameplay/Player/VoxelCollisionResolver.h"
+#include "Gameplay/VoxelCollisionResolver.h"
 
 // ============================================================================
 //  VoxelHit
