@@ -14,7 +14,7 @@
 
 #pragma once
 #include "axmol.h"
-#include "ChunkManager.h"
+#include "World/VoxelData.h"
 #include "Gameplay/VoxelRaycast.h"
 #include "Gameplay/VoxelHit.h"
 #include "Gameplay/VoxelTargetVisuals.h"
@@ -33,12 +33,10 @@ class ProgramState;
 #include "Gameplay/VoxelCollisionResolver.h"
 
 // ============================================================================
-//  VoxelHit
+//  Адаптер луча к координатам Axmol
 // ============================================================================
 
-// ============================================================================
-//  namespace VoxelRay — stateless DDA
-// ============================================================================
+class ChunkManager;
 
 namespace VoxelRay
 {
@@ -53,34 +51,9 @@ std::optional<VoxelHit> castRay(const ax::Vec3& origin, const ax::Vec3& dir, flo
                     {hit->position.x, hit->position.y, hit->position.z},
                     {hit->normal.x, hit->normal.y, hit->normal.z}, hit->t, BLOCK_AIR};
 }
-// Оптимизация двойного getBlockAtWorldPos — кэшируем ID в лямбде
-inline std::optional<VoxelHit> castWorld(const ax::Vec3& origin,
-                                         const ax::Vec3& dir,
-                                         float maxDistance,
-                                         const ChunkManager* mgr)
-{
-    if (!mgr)
-        return std::nullopt;
-
-    BlockId lastSolidId = BLOCK_AIR;  // Кэш ID твердого блока
-    auto result         = castRay(origin, dir, maxDistance, [mgr, &lastSolidId](int x, int y, int z) -> bool {
-        BlockId id = mgr->getBlockAtWorldPos(
-            ax::Vec3{static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, static_cast<float>(z) + 0.5f});
-        // Игнорируем воду: луч проходит сквозь неё до твердого блока
-        if (id != BLOCK_AIR && id != BLOCK_WATER)
-        {
-            lastSolidId = id;
-            return true;
-        }
-        return false;
-    });
-
-    if (result.has_value())
-    {
-        result->blockId = lastSolidId;  // Используем кэш вместо повторного запроса
-    }
-    return result;
-}
+/// @brief Луч по загруженному миру. Вода пропускается.
+std::optional<VoxelHit> castWorld(const ax::Vec3& origin, const ax::Vec3& dir,
+                                  float maxDistance, const ChunkManager* mgr);
 
 template <typename IsSolidFn>
 uint8_t exposedFaceMask(int bx, int by, int bz, IsSolidFn&& isSolidNeighbor)

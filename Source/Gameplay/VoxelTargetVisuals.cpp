@@ -1,5 +1,6 @@
 #include "Gameplay/VoxelTargetVisuals.h"
 #include "VoxelRaycaster.h"
+#include "ChunkManager.h"
 #include "ChunkMeshBuilder.h"
 #include "VoronoiMeshBuilder.h"
 #include "renderer/backend/ProgramManager.h"

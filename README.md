@@ -1,77 +1,40 @@
-# Руководство по использованию Axmol для 3D графики и воксельных игр
+# CATHODE SHIFT
 
-Добро пожаловать в учебник по использованию Axmol — мощного движка для работы с 3D графикой и созданием воксельных игр. Этот репозиторий представляет собой пример игры с использованием Axmol, включающий детальный разбор этапов работы с 3D-сетками, текстурами и индексами. Вы найдёте полезные советы и примеры кода для начала работы.
+Воксельная игра на C++ и Axmol 2.11.3. Мир генерируется по сиду, поддерживает редактирование блоков, кубический и Voronoi-террейн, воду и сохранение изменений.
 
-### Общее описание
+## Сборка и тесты
 
-Axmol представляет собой современный графический движок, специализирующийся на 3D-графике. Основные возможности:
+Для Windows нужны Visual Studio 2022 с инструментами C++, Windows SDK, CMake и исходники Axmol 2.11.3. Укажите `AX_ROOT` на каталог движка перед запуском CMake.
 
-- Генерация и работа с воксельными мешами.
-- Интеграция текстур и UV-карт.
-- Оптимизированная обработка моделей (индексные и вершинные массивы).
-- Работа с ограничениями графических API (например, 16-битные индексы).
-
-Этот проект демонстрирует принципы использования Axmol через задачи, связанные с созданием воксельной графики.
-
----
-
-## Шаг 1. Деинтерливание вершин (ChunkVertex → позиции/UV)
-
-```cpp
-struct ChunkVertex { float x, y, z; float u, v; };
-std::vector<ChunkVertex> interleavedVertices = /* заполнено */;
-
-std::vector<float> positions;
-std::vector<float> uvs;
-positions.reserve(interleavedVertices.size() * 3);
-uvs.reserve(interleavedVertices.size() * 2);
-
-for (const auto& vertex : interleavedVertices) {
-    positions.push_back(vertex.x);
-    positions.push_back(vertex.y);
-    positions.push_back(vertex.z);
-    uvs.push_back(vertex.u);
-    uvs.push_back(vertex.v);
-}
+```powershell
+$env:AX_ROOT = 'C:\path\to\axmol-2.11.3'
+cmake -S . -B build-win64 -G 'Visual Studio 17 2022' -A x64
+cmake --build build-win64 --config Debug --target cathode_shift
+cmake --build build-win64 --config Debug --target chunk_data_tests
+ctest --test-dir build-win64 -C Debug --output-on-failure
 ```
 
-- **Совет**: Используйте `reserve`, чтобы избежать лишних аллокаций.
+В локальном рабочем окружении из родительской папки доступен скрипт `./build-cathode.ps1 -Test`. Тесты включены по умолчанию через `CATHODE_BUILD_TESTS`.
 
----
+## Структура
 
-## Шаг 2. Построение индексного буфера
+| Каталог | Назначение |
+|---|---|
+| `Source/World/` | Хранение чанков, правки, стриминг и фоновые задачи |
+| `Source/Generation/` | Генерация рельефа, биомы и шум |
+| `Source/Rendering/` | Мешинг, визуализация, материалы и атласы |
+| `Source/Gameplay/` | Игрок, коллизии, лучи и взаимодействие с блоками |
+| `Source/Scenes/` | Игровые сцены и переходы |
+| `Source/UI/` | Меню паузы и оформление |
+| `Source/Persistence/` | Формат и чтение/запись сохранений |
+| `Source/shaders/` | Исходники шейдеров, компилируемые при сборке |
+| `Tests/` | Тесты doctest, запускаемые через CTest |
 
-```cpp
-std::vector<uint16_t> indicesVec = /* сгенерированные индексы */;
-ax::IndexArray indices;
-indices.reserve(indicesVec.size());
-for (uint16_t index : indicesVec) {
-    indices.push_back(index);
-}
-```
+`AppDelegate` запускает приложение. `ChunkManager` координирует работу мира через `ChunkStore`, `ChunkStreamer`, `ChunkJobScheduler` и `ChunkRenderCache`.
 
-**Важно:** Если количество вершин больше 65535, используйте 32-битные индексы.
+## Документация
 
----
-
-## Шаг 3. Создание Mesh и привязка текстуры
-
-```cpp
-std::vector<float> normals;  // оставить пустым или заполнить (x, y, z) для каждого направления
-ax::Mesh* mesh = ax::Mesh::create(positions, normals, uvs, indices);
-
-if (mesh) {
-    mesh->setTexture(texture);
-    // Включите MeshRenderer для отображения
-}
-```
-
-Axmol автоматически переносит данные в VRAM и рассчитывает границы (AABB).
-
----
-
-## Рекомендации
-
-1. Для больших сцен используйте объединённые меши.
-2. Выполнение ресурсоёмких операций выполняйте в фоновом потоке.
-3. Задействуйте однопоточную интеграцию для `ax::Mesh` и `ax::Texture2D`.
+- [Архитектура менеджера чанков](Docs/ChunkManager.md)
+- [Математика кубического мешинга](Docs/ChunkMeshBuilder.md)
+- [Прежнее руководство по Axmol](Docs/README-legacy.md)
+- [План рефакторинга](REFACTORING-PLAN.md)

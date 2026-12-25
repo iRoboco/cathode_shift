@@ -4,6 +4,7 @@
  */
 
 #include "VoxelRaycaster.h"
+#include "ChunkManager.h"
 #include "Gameplay/BlockInteractor.h"
 #include "ChunkMeshBuilder.h"    // Для ChunkVertex, buildChunkMesh, createMesh
 #include "VoronoiMeshBuilder.h"  // voronoi::buildBlockFace — прицел по реальной грани
@@ -11,6 +12,39 @@
 #include "renderer/backend/ProgramState.h"
 
 USING_NS_AX;
+
+namespace VoxelRay
+{
+// Оптимизация двойного getBlockAtWorldPos — кэшируем ID в лямбде
+std::optional<VoxelHit> castWorld(const ax::Vec3& origin,
+                                         const ax::Vec3& dir,
+                                         float maxDistance,
+                                         const ChunkManager* mgr)
+{
+    if (!mgr)
+        return std::nullopt;
+
+    BlockId lastSolidId = BLOCK_AIR;  // Кэш ID твердого блока
+    auto result         = castRay(origin, dir, maxDistance, [mgr, &lastSolidId](int x, int y, int z) -> bool {
+        BlockId id = mgr->getBlockAtWorldPos(
+            ax::Vec3{static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, static_cast<float>(z) + 0.5f});
+        // Игнорируем воду: луч проходит сквозь неё до твердого блока
+        if (id != BLOCK_AIR && id != BLOCK_WATER)
+        {
+            lastSolidId = id;
+            return true;
+        }
+        return false;
+    });
+
+    if (result.has_value())
+    {
+        result->blockId = lastSolidId;  // Используем кэш вместо повторного запроса
+    }
+    return result;
+}
+}  // namespace VoxelRay
+
 
 // ============================================================================
 //  Фабрика / Инициализация

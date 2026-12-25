@@ -24,9 +24,10 @@
 #pragma once
 #include "axmol.h"
 #include "Gameplay/VoxelCollisionResolver.h"
-#include "ChunkManager.h"  // BlockId и BLOCK_AIR
+#include "World/VoxelData.h"  // BlockId и константы блоков
 #include <memory>
 
+class ChunkManager;
 class VoxelRaycasterNode;
 
 // ============================================================================
