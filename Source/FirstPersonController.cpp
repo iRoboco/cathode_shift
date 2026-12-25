@@ -67,6 +67,21 @@ bool FirstPersonController::init(ax::Camera* camera, float moveSpeed, float mous
     return true;
 }
 
+ax::Vec2 FirstPersonController::getLookAngles() const
+{
+    const auto rotation = _camera ? _camera->getRotation3D() : ax::Vec3::ZERO;
+    return {rotation.x, rotation.y};
+}
+
+void FirstPersonController::setLookAngles(float pitch, float yaw)
+{
+    if (_camera && std::isfinite(pitch) && std::isfinite(yaw))
+    {
+        _camera->setRotation3D({pitch, yaw, 0.0f});
+        _firstMouseMove = true;  // Первое движение после загрузки не должно вызвать скачок.
+    }
+}
+
 void FirstPersonController::setInitialPosition(const ax::Vec3& worldPos)
 {
     _capsule.bottomPos = worldPos;

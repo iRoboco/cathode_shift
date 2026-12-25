@@ -62,3 +62,18 @@ TEST_CASE("Сохранение: перенос старого формата в
     CHECK(restored.edits[0].key == ChunkKey{-1, 0, 2});
     CHECK(restored.edits[0].current == BLOCK_DIRT);
 }
+
+TEST_CASE("Сохранение: направление взгляда и совместимость")
+{
+    SaveData data;
+    data.playerPitch = -32.5f;
+    data.playerYaw = 147.25f;
+    SaveData loaded;
+    REQUIRE(decodeSaveData(encodeSaveData(data), loaded));
+    CHECK(loaded.playerPitch == data.playerPitch);
+    CHECK(loaded.playerYaw == data.playerYaw);
+    REQUIRE(decodeSaveData(R"({"version":2,"playerX":1,"playerY":2,"playerZ":3,"edits":[]})", loaded));
+    CHECK(loaded.playerPitch == 0);
+    CHECK(loaded.playerYaw == 0);
+    CHECK_FALSE(decodeSaveData(R"({"version":3,"playerX":1,"playerY":2,"playerZ":3,"playerPitch":"bad","playerYaw":0,"edits":[]})", loaded));
+}

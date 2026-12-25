@@ -9,10 +9,12 @@ std::string encodeSaveData(const SaveData& data)
     rapidjson::StringBuffer buffer;
     rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
     writer.StartObject();
-    writer.Key("version"); writer.Int(2);
+    writer.Key("version"); writer.Int(3);
     writer.Key("playerX"); writer.Double(data.playerX);
     writer.Key("playerY"); writer.Double(data.playerY);
     writer.Key("playerZ"); writer.Double(data.playerZ);
+    writer.Key("playerPitch"); writer.Double(data.playerPitch);
+    writer.Key("playerYaw"); writer.Double(data.playerYaw);
     writer.Key("edits");
     writer.StartArray();
     for (const auto& edit : data.edits)
@@ -40,7 +42,7 @@ bool decodeSaveData(const std::string& json, SaveData& data)
     if (doc.HasParseError() || !doc.IsObject() || !doc.HasMember("version") || !doc["version"].IsInt())
         return false;
     const int version = doc["version"].GetInt();
-    if (version != 1 && version != 2)
+    if (version != 1 && version != 2 && version != 3)
         return false;
 
     SaveData parsed;
@@ -54,7 +56,11 @@ bool decodeSaveData(const std::string& json, SaveData& data)
         !readFloat("playerZ", parsed.playerZ))
         return false;
 
-    if (version == 2)
+    // Старые сохранения открываются с направлением по умолчанию.
+    if (version >= 3 && (!readFloat("playerPitch", parsed.playerPitch) || !readFloat("playerYaw", parsed.playerYaw)))
+        return false;
+
+    if (version >= 2)
     {
         if (!doc.HasMember("edits") || !doc["edits"].IsArray())
             return false;

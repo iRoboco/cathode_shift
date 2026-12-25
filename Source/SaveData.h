@@ -8,6 +8,8 @@ struct SaveData
 {
     float playerX = 0, playerY = 0, playerZ = 0;
     std::vector<WorldEditRecord> edits;
+    // Углы камеры в градусах, как в контроллере Axmol.
+    float playerPitch = 0, playerYaw = 0;
 };
 
 std::string encodeSaveData(const SaveData& data);

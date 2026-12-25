@@ -181,6 +181,10 @@ public:
     // ========================================================================
 
     /// @brief Получение текущей позиции игрока (низ капсулы)
+    // Углы камеры (pitch, yaw) в градусах.
+    ax::Vec2 getLookAngles() const;
+    void setLookAngles(float pitch, float yaw);
+
     ax::Vec3 getPlayerPosition() const { return _capsule.bottomPos; }  ///< Возвращает _capsule.bottomPos
 
     /// @brief Получение текущей скорости перемещения (с учётом множителя)

@@ -59,7 +59,14 @@ GameScene* GameScene::createFromSave()
 bool GameScene::saveProgress() const
 {
     const ax::Vec3 pos = getPlayerPosition();
-    return SaveGameService::saveGame({pos.x, pos.y, pos.z, _chunkMgr.getWorldEdits()});
+    SaveData data{pos.x, pos.y, pos.z, _chunkMgr.getWorldEdits()};
+    if (_playerController)
+    {
+        const auto angles = _playerController->getLookAngles();
+        data.playerPitch = angles.x;
+        data.playerYaw = angles.y;
+    }
+    return SaveGameService::saveGame(data);
 }
 
 bool GameScene::loadProgress()
@@ -69,6 +76,8 @@ bool GameScene::loadProgress()
         return false;
 
     setPlayerPosition({data.playerX, data.playerY, data.playerZ});
+    if (_playerController)
+        _playerController->setLookAngles(data.playerPitch, data.playerYaw);
     return true;
 }
 
