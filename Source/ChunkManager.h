@@ -888,7 +888,6 @@ private:
      * Освобождается в shutdown(), сбрасывается при context-loss в resume().
      * @return MeshMaterial* (retained, владеет ChunkManager) или nullptr при ошибке.
      */
-    ax::MeshMaterial* getOrCreateWaterMaterial();
 
     /// @} // конец группы "Построение визуализации"
 

@@ -480,129 +480,20 @@ ax::Node* ChunkManager::buildChunkVisualNode(const ChunkKey& key, ChunkData& dat
     return chunkvisual::finishChunkNode(key, mesh, _terrainAtlas, _cfg.voronoiTerrain, _cfg.pixelArtAA);
 }
 
-// =========================================================================
-//  getOrCreateWaterMaterial — общий render-state-материал для всей воды
-// =========================================================================
-//  Создаётся лениво один раз и retain'ится. Несёт только blend/depth/cull и
-//  привязку атласа к u_tex0; программу водного шейдера каждый нод ставит сам
-//  через setProgramState (нужен per-node u_chunkOrigin). Шаринг безопасен —
-//  Mesh::setProgramState копирует state-block в свой материал, не меняя общий.
-//  Освобождается в shutdown() и сбрасывается при потере контекста в resume().
-ax::MeshMaterial* ChunkManager::getOrCreateWaterMaterial()
-{
-    if (_waterMaterial)
-        return _waterMaterial;
-
-    auto* mat = ax::MeshMaterial::createBuiltInMaterial(ax::MeshMaterial::MaterialType::UNLIT, false);
-    if (!mat)
-        return nullptr;
-
-    if (_terrainAtlas)
-        mat->setTexture(_terrainAtlas, ax::NTextureData::Usage::Diffuse);
-
-    ax::BlendFunc blend{};
-    blend.src = ax::backend::BlendFactor::SRC_ALPHA;
-    blend.dst = ax::backend::BlendFactor::ONE_MINUS_SRC_ALPHA;
-    mat->getStateBlock().setBlendFunc(blend);
-    mat->getStateBlock().setDepthWrite(false);
-    mat->getStateBlock().setDepthTest(true);
-    mat->getStateBlock().setCullFace(false);
-    mat->getStateBlock().setCullFaceSide(ax::CullFaceSide::BACK);
-
-    mat->retain();
-    _waterMaterial = mat;
-    return _waterMaterial;
-}
-
-// =========================================================================
-//  buildWaterVisualNode
-// =========================================================================
 ax::Node* ChunkManager::buildWaterVisualNode(const ChunkKey& key, ChunkData& data)
 {
-    // === Получение данных соседей для бесшовного стыка ===
-    const ChunkData *neighborX0 = nullptr, *neighborX1 = nullptr;
-    const ChunkData *neighborZ0 = nullptr, *neighborZ1 = nullptr;
+    // Активные соседи нужны для бесшовного стыка поверхности воды.
     auto getNeighborData = [&](int dx, int dz) -> const ChunkData* {
-        ChunkKey nk{key.x + dx, key.y, key.z + dz};
-        auto nit = _chunks.find(nk);
-        // Проверяем статус Active и наличие данных, чтобы избежать race-conditions
-        if (nit != _chunks.end() && nit->second.status == ChunkStatus::Active && nit->second.chunkData)
-            return nit->second.chunkData.get();
+        auto it = _chunks.find(ChunkKey{key.x + dx, key.y, key.z + dz});
+        if (it != _chunks.end() && it->second.status == ChunkStatus::Active && it->second.chunkData)
+            return it->second.chunkData.get();
         return nullptr;
     };
-    neighborX0 = getNeighborData(-1, 0);
-    neighborX1 = getNeighborData(1, 0);
-    neighborZ0 = getNeighborData(0, -1);
-    neighborZ1 = getNeighborData(0, 1);
-
-    // === Генерация геометрии воды ===
-    std::vector<ChunkVertex> verts;
-    ax::IndexArray inds;
-    buildWaterMesh(data, neighborX0, neighborX1, neighborZ0, neighborZ1, verts, inds);
-    if (verts.empty())
-        return nullptr;  // Вода отсутствует → оптимизация
-
-    ax::Mesh* mesh = createMesh(verts, inds, _terrainAtlas);
-    if (!mesh)
-        return nullptr;
-
-    // === Создание рендерера ===
-    auto* node = ax::MeshRenderer::create();
-    node->addMesh(mesh);
-
-    // --- 1. Базовый материал даёт корректный render-state (blend / depth / cull) ---
-    // ОБЩИЙ на все водные чанки: Mesh::setProgramState ниже лишь КОПИРУЕТ его
-    // state-block в свой per-node материал и не мутирует общий, поэтому шаринг
-    // безопасен. Это убирает дорогой createBuiltInMaterial(UNLIT) на каждый чанк
-    // (его всё равно тут же заменял setProgramState) — фикс просадки генерации.
-    auto* mat = getOrCreateWaterMaterial();
-    if (!mat)
-        return nullptr;
-    node->setMaterial(mat);
-
-    // --- 2. Кастомный водный шейдер поверх базового материала ---
-    auto* program = ax::ProgramManager::getInstance()->loadProgram("custom/water_vs", "custom/water_fs",
-                                                                   ax::backend::VertexLayoutType::Unspec);
-    if (program)
-    {
-        auto* ps = new ax::backend::ProgramState(program);
-
-        // Статические uniform'ы (на весь срок жизни нода):
-        ax::Vec3 origin = chunkToWorld(key);  // мировой угол чанка
-        ax::Vec3 sunDir = ax::Vec3(0.07f, -0.8f, 0.49f);
-        sunDir.normalize();  // ОТ солнца К сцене
-
-        // Параметры тумана — соответствуют updateChunkFog()
-        float maxDist = static_cast<float>(_cfg.renderDistance * CHUNK_SIZE_X);
-        ax::Vec3 fogColor(0.55f, 0.78f, 0.95f);  // цвет неба
-        float fogStart = maxDist * FOG_START_FACTOR;
-        float fogEnd   = maxDist * FOG_END_FACTOR;
-
-        auto locOrigin  = ps->getUniformLocation("u_chunkOrigin");
-        auto locLight   = ps->getUniformLocation("u_lightDir");
-        auto locFogClr  = ps->getUniformLocation("u_fogColor");
-        auto locFogSt   = ps->getUniformLocation("u_fogStart");
-        auto locFogEnd  = ps->getUniformLocation("u_fogEnd");
-        ps->setUniform(locOrigin, &origin, sizeof(ax::Vec3));
-        ps->setUniform(locLight, &sunDir, sizeof(ax::Vec3));
-        ps->setUniform(locFogClr, &fogColor, sizeof(ax::Vec3));
-        ps->setUniform(locFogSt, &fogStart, sizeof(float));
-        ps->setUniform(locFogEnd, &fogEnd, sizeof(float));
-
-        // Атлас в слот u_tex0 (на случай если материал не пробросит текстуру)
-        if (_terrainAtlas)
-            ps->setTexture(ps->getUniformLocation("u_tex0"), 0, _terrainAtlas->getBackendTexture());
-
-        node->setProgramState(ps);  // заменяет программу, сохраняя state-block
-        ps->release();              // нод удерживает свою ссылку
-    }
-    // Если program == nullptr (шейдер не собран) — остаётся базовый UNLIT-материал.
-
-    node->setColor(ax::Color3B(40, 120, 200));
-    node->setOpacity(178);
-    node->setPosition3D(chunkToWorld(key));
-    node->setTag(WATER_NODE_TAG);
-    return node;
+    return chunkvisual::createWaterNode(key, data, getNeighborData(-1, 0), getNeighborData(1, 0),
+                                       getNeighborData(0, -1), getNeighborData(0, 1),
+                                       _terrainAtlas, _waterMaterial,
+                                       static_cast<float>(_cfg.renderDistance * CHUNK_SIZE_X),
+                                       FOG_START_FACTOR, FOG_END_FACTOR, WATER_NODE_TAG);
 }
 
 // =========================================================================
