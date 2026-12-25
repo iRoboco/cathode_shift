@@ -139,7 +139,6 @@ public:
     void setPreviewBlock(BlockId id) { if (_visuals) _visuals->setPreviewBlock(id); }
 
     // === Цвета подсветки ===
-    void setFaceHighlightColor(const ax::Color4F& c) noexcept { if (_visuals) _visuals->setFaceColor(c); }
     void setPlacePreviewColor(const ax::Color4F& c) noexcept { if (_visuals) _visuals->setPreviewColor(c); }
 
     // Управление видимостью превью блока

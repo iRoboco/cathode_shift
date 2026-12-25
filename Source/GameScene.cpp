@@ -202,34 +202,12 @@ bool GameScene::init()
 
     // Настройка визуала подсветки
     _raycaster->setCameraMask(static_cast<unsigned short>(CameraFlag::USER1));
-    _raycaster->setFaceHighlightColor({1.0f, 1.0f, 1.0f, 0.25f});  // Подсветка грани
     _raycaster->setPlacePreviewColor({1.0f, 1.0f, 1.0f, 0.35f});    // Выбор места кубика
     _raycaster->setPlacePreviewVisible(true);
 
     // Передаем ссылку на капсулу игрока в рейкастер
     _raycaster->setPlayerCapsule(&_playerController->getCapsule());
 
-    // Коллбек при наведении на блок — меняем цвет подсветки по типу блока
-    _raycaster->setOnHit([this](const VoxelHit& hit) {
-        switch (hit.blockId)
-        {
-        case BLOCK_GRASS:
-            _raycaster->setFaceHighlightColor({0.2f, 0.8f, 0.2f, 0.3f});
-            break;
-        case BLOCK_STONE:
-            _raycaster->setFaceHighlightColor({0.6f, 0.6f, 0.6f, 0.3f});
-            break;
-        case BLOCK_DIRT:
-            _raycaster->setFaceHighlightColor({0.5f, 0.35f, 0.2f, 0.3f});
-            break;
-        default:
-            _raycaster->setFaceHighlightColor({1.0f, 1.0f, 1.0f, 0.25f});
-            break;
-        }
-    });
-    _raycaster->setOnMiss([this]() {
-        // Можно скрыть HUD-подсказку
-    });
     this->addChild(_raycaster);
     _playerController->setRaycaster(_raycaster);
 

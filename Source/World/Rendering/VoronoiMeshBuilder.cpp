@@ -988,6 +988,53 @@ bool buildBlockFace(const biome::BiomeConfig& biomes,
     return true;
 }
 
+bool buildFaceTrace(const std::vector<Vertex>& face, std::vector<Vertex>& ribbon, ax::IndexArray& indices)
+{
+    if (face.size() < 3)
+        return false;
+    std::vector<float> lengths(face.size());
+    float perimeter = 0.0f;
+    for (size_t i = 0; i < face.size(); ++i)
+    {
+        const auto& a = face[i];
+        const auto& b = face[(i + 1) % face.size()];
+        lengths[i] = std::sqrt((b.x-a.x)*(b.x-a.x) + (b.y-a.y)*(b.y-a.y) + (b.z-a.z)*(b.z-a.z));
+        perimeter += lengths[i];
+    }
+    if (perimeter < 0.0001f)
+        return false;
+
+
+    float distance = 0.0f;
+    for (size_t i = 0; i < face.size(); ++i)
+    {
+        const auto& a = face[i];
+        const auto& b = face[(i + 1) % face.size()];
+        if (lengths[i] < 0.00001f)
+            continue;
+        const uint32_t base = static_cast<uint32_t>(ribbon.size());
+        for (int end = 0; end < 2; ++end)
+        {
+            const auto& point = end ? b : a;
+            const auto& other = end ? a : b;
+            for (float side : {-1.0f, 1.0f})
+            {
+                auto v = point;
+                // Нормаль хранит соседний конец, UV — путь по контуру и ширину.
+                v.nx = other.x; v.ny = other.y; v.nz = other.z;
+                v.u = (distance + (end ? lengths[i] : 0.0f)) / perimeter;
+                v.v = side;
+                v.tile = static_cast<float>(end);
+                ribbon.push_back(v);
+            }
+        }
+        for (uint32_t j : {0u, 2u, 3u, 0u, 3u, 1u})
+            indices.emplace_back<uint32_t>(base + j);
+        distance += lengths[i];
+    }
+    return !ribbon.empty();
+}
+
 /// Раскладывает вершины в интерливинг pos3+normal3+uv2+jelly2+mat3 для ax::Mesh::create.
 /// Чистая функция — вызывается в ВОРКЕРЕ, чтобы в главном потоке остался только вызов Mesh::create.
 void packVertices(const std::vector<Vertex>& vertices, std::vector<float>& out)

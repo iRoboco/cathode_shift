@@ -61,36 +61,28 @@ bool VoxelTargetVisuals::init(ax::Node* owner, ChunkManager* mgr)
     setupCachedRenderer(_placePreviewRenderer);
 
 
-    // ============================================================================
-    //  Шейдер прицела по реальной грани (custom/highlight_*).
-    //  Вершины buildBlockFace запекаются в МИРОВЫХ координатах → u_chunkOrigin = 0,
-    //  тогда хэши узлов дрожания в шейдере совпадают с террейном бит-в-бит.
-    //  u_time и u_tintColor тикаются каждый кадр в update() (tickShaderUniforms).
-    // ============================================================================
+    // Контур и призрак используют одинаковую деформацию террейна.
+    if (auto* program = ax::ProgramManager::getInstance()->loadProgram(
+            "custom/trace_vs", "custom/trace_fs", ax::backend::VertexLayoutType::Unspec))
+        _highlightPS = new ax::backend::ProgramState(program);
+    else
+        AXLOGW("[VoxelTargetVisuals] Шейдер контура недоступен");
+
     if (_mgr->isVoronoiTerrain())
     {
         if (auto* program = ax::ProgramManager::getInstance()->loadProgram(
-                "custom/highlight_vs", "custom/highlight_fs", ax::backend::VertexLayoutType::Unspec))
-        {
-            _highlightPS = new ax::backend::ProgramState(program);
-            if (auto* previewProgram = ax::ProgramManager::getInstance()->loadProgram(
-                    "custom/highlight_vs", "custom/preview_fs", ax::backend::VertexLayoutType::Unspec))
-                _previewPS = new ax::backend::ProgramState(previewProgram);
-            const ax::Vec3 zero = ax::Vec3::ZERO;
-            for (auto* ps : {_highlightPS, _previewPS})
-            {
-                if (!ps)
-                    continue;
-                if (auto loc = ps->getUniformLocation("u_chunkOrigin"))
-                    ps->setUniform(loc, &zero, sizeof(ax::Vec3));
-                if (ps == _previewPS && _terrainAtlas)
-                    ps->setTexture(ps->getUniformLocation("u_tex0"), 0, _terrainAtlas->getBackendTexture());
-            }
-        }
-        else
-        {
-            AXLOGW("[VoxelRaycaster] custom/highlight_* не собран — прицел откатится на сеточный квад");
-        }
+                "custom/highlight_vs", "custom/preview_fs", ax::backend::VertexLayoutType::Unspec))
+            _previewPS = new ax::backend::ProgramState(program);
+    }
+    const ax::Vec3 zero = ax::Vec3::ZERO;
+    for (auto* ps : {_highlightPS, _previewPS})
+    {
+        if (!ps)
+            continue;
+        if (auto loc = ps->getUniformLocation("u_chunkOrigin"))
+            ps->setUniform(loc, &zero, sizeof(ax::Vec3));
+        if (ps == _previewPS && _terrainAtlas)
+            ps->setTexture(ps->getUniformLocation("u_tex0"), 0, _terrainAtlas->getBackendTexture());
     }
 
     return true;
@@ -380,128 +372,63 @@ void VoxelTargetVisuals::tickShaderUniforms()
         if (auto loc = ps->getUniformLocation("u_tintColor"))
             ps->setUniform(loc, &color, sizeof(ax::Color4F));
     };
-    tick(_highlightPS, _faceColor);
+    tick(_highlightPS, ax::Color4F{1, 1, 1, 1});
+    if (_highlightPS)
+    {
+        const auto size = ax::Director::getInstance()->getVisibleSize();
+        const ax::Vec2 viewport{size.width, size.height};
+        if (auto loc = _highlightPS->getUniformLocation("u_viewport"))
+            _highlightPS->setUniform(loc, &viewport, sizeof(viewport));
+    }
     tick(_previewPS, _previewColor);
 }
 
-// ============================================================================
-//  Прицел по реальной грани: общий хелпер воронои-пути
-// ============================================================================
-//
-//  Строит полигон видимой грани (ячейка Вороного + желейное смещение) в мировых
-//  координатах. Возвращает nullptr, если воронои-режим выключен, шейдер не собран
-//  или грань не существует — вызывающий код откатывается на сеточный квад.
-ax::Mesh* VoxelTargetVisuals::createVoronoiFaceMesh(const VoxelHit& hit, float pushOut, float insetScale)
-{
-    if (!_mgr || !_mgr->isVoronoiTerrain() || !_highlightPS)
-        return nullptr;
-    if (hit.normal == Vec3::ZERO)
-        return nullptr;
-
-    std::vector<voronoi::Vertex> vverts;
-    ax::IndexArray vind(ax::backend::IndexFormat::U_INT);
-
-    // Акцессор блоков по целым мировым координатам (через потокобезопасный API менеджера).
-    // ВАЖНО: повторяем допущения buildChunkMesh — диагональные чанки и чанки выше/ниже
-    // считаются воздухом, иначе желейное смещение угловых колонок разъедется с мешем.
-    const ChunkKey hitChunk = ChunkManager::worldToChunk(Vec3{static_cast<float>(hit.bx) + 0.5f,
-                                                              static_cast<float>(hit.by) + 0.5f,
-                                                              static_cast<float>(hit.bz) + 0.5f});
-    auto blockAtWorld = [this, hitChunk](int x, int y, int z) -> BlockId {
-        const Vec3 p{static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, static_cast<float>(z) + 0.5f};
-        const ChunkKey k = ChunkManager::worldToChunk(p);
-        if (k.y != hitChunk.y || (k.x != hitChunk.x && k.z != hitChunk.z))
-            return BLOCK_AIR;  // как blockAt() билдера: вне чанка и 4 боковых соседей — воздух
-        return _mgr->getBlockAtWorldPos(p);
-    };
-
-    if (!voronoi::buildBlockFace(_mgr->getBiomeConfig(), blockAtWorld, hit.bx, hit.by, hit.bz,
-                                 static_cast<int>(hit.normal.x), static_cast<int>(hit.normal.y),
-                                 static_cast<int>(hit.normal.z), pushOut, insetScale, vverts, vind))
-        return nullptr;
-
-    return voronoi::createMesh(vverts, vind, _terrainAtlas);
-}
-
-// ============================================================================
-//  Меш-билдинг: highlight грани (тонкий блок со смещением)
-// ============================================================================
-
+// Контур строится из тех же вершин, что и видимая грань террейна.
+// Каждый отрезок разворачивается шейдером в экранную полоску после анимации.
 ax::Mesh* VoxelTargetVisuals::createFaceHighlightMesh(const VoxelHit& hit)
 {
-    if (hit.normal == Vec3::ZERO)
+    if (!_highlightPS || hit.normal == Vec3::ZERO)
         return nullptr;
 
-    // Воронои-путь: точный полигон видимой грани (+0.004 по нормали против z-fighting)
-    if (auto* mesh = createVoronoiFaceMesh(hit, 0.0f, 1.0f))
+    std::vector<voronoi::Vertex> face;
+    ax::IndexArray faceIndices(ax::backend::IndexFormat::U_INT);
+    if (_mgr->isVoronoiTerrain())
     {
-        _faceMeshIsVoronoi = true;
-        return mesh;
-    }
-    _faceMeshIsVoronoi = false;  // откат на сеточный квад (UNLIT, без кастомного шейдера)
-
-    Vec3 offset(static_cast<float>(hit.bx) + hit.normal.x * 0.002f, static_cast<float>(hit.by) + hit.normal.y * 0.002f,
-                static_cast<float>(hit.bz) + hit.normal.z * 0.002f);
-
-    std::vector<ChunkVertex> verts;
-    ax::IndexArray inds;
-
-    auto addFace = [&](const ChunkVertex& v0, const ChunkVertex& v1, const ChunkVertex& v2, const ChunkVertex& v3) {
-        uint16_t baseIdx = static_cast<uint16_t>(verts.size());
-        verts.insert(verts.end(), {v0, v1, v2, v3});
-        inds.emplace_back<uint16_t>(baseIdx + 0);
-        inds.emplace_back<uint16_t>(baseIdx + 1);
-        inds.emplace_back<uint16_t>(baseIdx + 2);
-        inds.emplace_back<uint16_t>(baseIdx + 0);
-        inds.emplace_back<uint16_t>(baseIdx + 2);
-        inds.emplace_back<uint16_t>(baseIdx + 3);
-    };
-
-    int face            = hit.normal.y > 0.5f    ? 2
-                          : hit.normal.y < -0.5f ? 3
-                          : hit.normal.x > 0.5f  ? 0
-                          : hit.normal.x < -0.5f ? 1
-                          : hit.normal.z > 0.5f  ? 4
-                                                 : 5;
-    auto [u, v, u2, v2] = calculateTileUV(getBlockTileIndex(hit.blockId, face));
-
-    float x0 = offset.x, x1 = offset.x + 1.0f;
-    float y0 = offset.y, y1 = offset.y + 1.0f;
-    float z0 = offset.z, z1 = offset.z + 1.0f;
-
-    const float e = 0.001f;
-    if (hit.normal.x > 0.5f)
-    {  // +X
-        addFace({x1 + e, y0 - e, z0 - e, u, v}, {x1 + e, y1 + e, z0 - e, u, v2}, {x1 + e, y1 + e, z1 + e, u2, v2},
-                {x1 + e, y0 - e, z1 + e, u2, v});
-    }
-    else if (hit.normal.x < -0.5f)
-    {  // -X
-        addFace({x0 - e, y0 - e, z1 + e, u2, v}, {x0 - e, y1 + e, z1 + e, u2, v2}, {x0 - e, y1 + e, z0 - e, u, v2},
-                {x0 - e, y0 - e, z0 - e, u, v});
-    }
-    else if (hit.normal.y > 0.5f)
-    {  // +Y
-        addFace({x0 - e, y1 + e, z1 + e, u, v2}, {x1 + e, y1 + e, z1 + e, u2, v2}, {x1 + e, y1 + e, z0 - e, u2, v},
-                {x0 - e, y1 + e, z0 - e, u, v});
-    }
-    else if (hit.normal.y < -0.5f)
-    {  // -Y
-        addFace({x0 - e, y0 - e, z0 - e, u, v2}, {x1 + e, y0 - e, z0 - e, u2, v2}, {x1 + e, y0 - e, z1 + e, u2, v},
-                {x0 - e, y0 - e, z1 + e, u, v});
-    }
-    else if (hit.normal.z > 0.5f)
-    {  // +Z
-        addFace({x0 - e, y0 - e, z1 + e, u, v}, {x1 + e, y0 - e, z1 + e, u2, v}, {x1 + e, y1 + e, z1 + e, u2, v2},
-                {x0 - e, y1 + e, z1 + e, u, v2});
+        const ChunkKey chunk = ChunkManager::worldToChunk(Vec3{hit.bx + 0.5f, hit.by + 0.5f, hit.bz + 0.5f});
+        auto blockAt = [this, chunk](int x, int y, int z) -> BlockId {
+            const Vec3 p{x + 0.5f, y + 0.5f, z + 0.5f};
+            const ChunkKey k = ChunkManager::worldToChunk(p);
+            if (k.y != chunk.y || (k.x != chunk.x && k.z != chunk.z))
+                return BLOCK_AIR;
+            return _mgr->getBlockAtWorldPos(p);
+        };
+        if (!voronoi::buildBlockFace(_mgr->getBiomeConfig(), blockAt, hit.bx, hit.by, hit.bz,
+                                     static_cast<int>(hit.normal.x), static_cast<int>(hit.normal.y),
+                                     static_cast<int>(hit.normal.z), 0.0f, 1.0f, face, faceIndices))
+            return nullptr;
     }
     else
-    {  // -Z
-        addFace({x1 + e, y0 - e, z0 - e, u2, v}, {x0 - e, y0 - e, z0 - e, u, v}, {x0 - e, y1 + e, z0 - e, u, v2},
-                {x1 + e, y1 + e, z0 - e, u2, v2});
+    {
+        // Ортогональная грань имеет четыре угла в мировых координатах.
+        const int nx = static_cast<int>(hit.normal.x), ny = static_cast<int>(hit.normal.y),
+                  nz = static_cast<int>(hit.normal.z);
+        static constexpr int corners[6][4][3] = {
+            {{1,0,0},{1,1,0},{1,1,1},{1,0,1}}, {{0,0,1},{0,1,1},{0,1,0},{0,0,0}},
+            {{0,1,0},{0,1,1},{1,1,1},{1,1,0}}, {{0,0,0},{1,0,0},{1,0,1},{0,0,1}},
+            {{1,0,1},{1,1,1},{0,1,1},{0,0,1}}, {{0,0,0},{0,1,0},{1,1,0},{1,0,0}}};
+        const int f = nx > 0 ? 0 : nx < 0 ? 1 : ny > 0 ? 2 : ny < 0 ? 3 : nz > 0 ? 4 : 5;
+        for (const auto& c : corners[f])
+            face.push_back({hit.bx + float(c[0]), hit.by + float(c[1]), hit.bz + float(c[2]),
+                            0, 0, 0, 0, 0, 0, 0, 1, 0, 0});
     }
+    if (face.size() < 3)
+        return nullptr;
 
-    return createMesh(verts, inds, _terrainAtlas);
+    std::vector<voronoi::Vertex> ribbon;
+    ax::IndexArray indices(ax::backend::IndexFormat::U_INT);
+    if (!voronoi::buildFaceTrace(face, ribbon, indices))
+        return nullptr;
+    return voronoi::createMesh(ribbon, indices, _terrainAtlas);
 }
 
 // ============================================================================
@@ -604,17 +531,10 @@ void VoxelTargetVisuals::updateFaceHighlight(const VoxelHit& hit)
         // Шейдер прицела поверх материала (render-state сохраняется, как у чанков).
         // Только для воронои-меша: у сеточного квада (ChunkVertex) нет атрибутов
         // a_texCoord1/2 — он остаётся на встроенном UNLIT.
-        if (_highlightPS && _faceMeshIsVoronoi)
+        if (_highlightPS)
             _faceHighlightRenderer->setProgramState(_highlightPS);
 
         _faceHighlightRenderer->setVisible(true);  // Показываем ноду
-
-        // Axmol::Node::setColor() принимает только RGB (Color3B).
-        // Alpha-канал управляется отдельно через setOpacity().
-        _faceHighlightRenderer->setColor(ax::Color3B(static_cast<uint8_t>(_faceColor.r * 255),
-                                                     static_cast<uint8_t>(_faceColor.g * 255),
-                                                     static_cast<uint8_t>(_faceColor.b * 255)));
-        _faceHighlightRenderer->setOpacity(static_cast<uint8_t>(_faceColor.a * 255));
 
         _faceHighlightDirty = false;
         _lastFaceHighlightHit = hit;  // Сохраняем состояние для сравнения в следующем кадре

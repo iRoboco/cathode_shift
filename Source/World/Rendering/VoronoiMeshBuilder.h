@@ -37,6 +37,9 @@ bool buildBlockFace(const biome::BiomeConfig& biomes, const WorldBlockAccessor& 
                     int bx, int by, int bz, int dirX, int dirY, int dirZ, float pushOut, float insetScale,
                     std::vector<Vertex>& outVerts, ax::IndexArray& outIndices);
 
+/// @brief Строит полоски контура с координатой вдоль периметра для шейдера.
+bool buildFaceTrace(const std::vector<Vertex>& face, std::vector<Vertex>& ribbon, ax::IndexArray& indices);
+
 /// @brief Упаковывает вершины для передачи в главный поток.
 void packVertices(const std::vector<Vertex>& vertices, std::vector<float>& out);
 

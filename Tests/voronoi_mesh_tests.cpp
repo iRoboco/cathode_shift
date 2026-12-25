@@ -69,3 +69,23 @@ TEST_CASE("Вороной: геометрия грани прицела сохр
     CHECK(pa == pb);
     CHECK(ia.size() == ib.size());
 }
+
+TEST_CASE("Контур грани: замкнутый путь и сохранение параметров деформации")
+{
+    std::vector<voronoi::Vertex> face = {
+        {0,0,0, 0,0, 0,1,0, 0.4f,0.2f,1,0,0.5f},
+        {1,0,0, 0,0, 0,1,0, 0.4f,0.2f,1,0,0.5f},
+        {1,0,1, 0,0, 0,1,0, 0.4f,0.2f,1,0,0.5f},
+        {0,0,1, 0,0, 0,1,0, 0.4f,0.2f,1,0,0.5f}};
+    std::vector<voronoi::Vertex> ribbon;
+    ax::IndexArray indices(ax::backend::IndexFormat::U_INT);
+    REQUIRE(voronoi::buildFaceTrace(face, ribbon, indices));
+    REQUIRE(ribbon.size() == 16);
+    CHECK(indices.size() == 24);
+    CHECK(ribbon.front().u == doctest::Approx(0.0));
+    CHECK(ribbon.back().u == doctest::Approx(1.0));
+    CHECK(ribbon[4].u == doctest::Approx(0.25));
+    CHECK(ribbon[0].jm == doctest::Approx(0.4));
+    CHECK(ribbon[0].nx == doctest::Approx(1.0));
+    CHECK(ribbon[2].tile == doctest::Approx(1.0));
+}

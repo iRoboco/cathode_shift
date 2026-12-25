@@ -22,14 +22,12 @@ public:
     void invalidateHighlight() { _faceHighlightDirty = true; _previewDirty = true; }
     void setAnimationTime(float time) { _animTime = time; }
     void setPreviewBlock(BlockId id) { if (_previewBlock != id) { _previewBlock = id; _previewDirty = true; } }
-    void setFaceColor(const ax::Color4F& c) { _faceColor = c; }
     void setPreviewColor(const ax::Color4F& c) { _previewColor = c; }
     void setPreviewVisible(bool visible) { _placePreviewVisible = visible; }
     bool isPreviewVisible() const { return _placePreviewVisible; }
 
 private:
     void tickShaderUniforms();
-    ax::Mesh* createVoronoiFaceMesh(const VoxelHit& hit, float pushOut, float insetScale);
     ax::Mesh* createFaceHighlightMesh(const VoxelHit& hit);
     ax::Mesh* createPlacePreviewMesh(const VoxelHit& hit);
     ax::Node* _owner = nullptr;
@@ -83,7 +81,6 @@ private:
     ax::backend::ProgramState* _highlightPS = nullptr;  ///< retain'ится, общий для highlight
     ax::backend::ProgramState* _previewPS = nullptr;
     float _animTime = 0.0f;                             ///< часы анимации шейдера прицела
-    bool _faceMeshIsVoronoi  = false;                   ///< последний highlight-меш — воронои?
     bool _breakMeshIsVoronoi = false;                   ///< последний progress-меш — воронои?
 
     // Флаг видимости превью
@@ -94,7 +91,6 @@ private:
     bool _renderersInitialized = false;
 
     // Цвета
-    ax::Color4F _faceColor{1.0f, 1.0f, 1.0f, 0.25f};
     ax::Color4F _previewColor{0.2f, 0.9f, 0.2f, 0.2f};
 
     ax::Texture2D* _terrainAtlas = nullptr;
