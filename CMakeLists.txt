@@ -56,8 +56,8 @@ file(GLOB_RECURSE GAME_SOURCE
 set(GAME_INC_DIRS
   "${CMAKE_CURRENT_SOURCE_DIR}/Source"
   "${CMAKE_CURRENT_SOURCE_DIR}/Source/World"
-  "${CMAKE_CURRENT_SOURCE_DIR}/Source/World/Generation"
-  "${CMAKE_CURRENT_SOURCE_DIR}/Source/World/Rendering"
+  "${CMAKE_CURRENT_SOURCE_DIR}/Source/Generation"
+  "${CMAKE_CURRENT_SOURCE_DIR}/Source/Rendering"
   "${CMAKE_CURRENT_SOURCE_DIR}/Source/3rdparty/voro++"
 )
 
@@ -113,12 +113,12 @@ if(CATHODE_BUILD_TESTS)
   enable_testing()
   add_executable(chunk_data_tests Tests/chunk_data_tests.cpp Tests/chunk_task_queue_tests.cpp Source/World/ChunkJobScheduler.cpp
     Tests/chunk_store_tests.cpp Source/World/ChunkStore.cpp Tests/chunk_streaming_tests.cpp Tests/voxel_collision_tests.cpp Source/Gameplay/VoxelCollisionResolver.cpp Tests/player_motion_tests.cpp Tests/block_interactor_tests.cpp Tests/voxel_raycast_tests.cpp Tests/save_data_tests.cpp Tests/world_edits_tests.cpp Tests/chunk_work_revision_tests.cpp Tests/voxel_data_tests.cpp Tests/chunk_mesh_tests.cpp Tests/voronoi_mesh_tests.cpp Tests/chunk_mesh_pipeline_tests.cpp
-    Source/Gameplay/BlockInteractor.cpp Source/SaveData.cpp Source/World/WorldEdits.cpp Source/World/Rendering/ChunkMeshBuilder.cpp Source/World/Rendering/ChunkMeshRenderer.cpp Source/World/ChunkMeshPipeline.cpp
-    Source/World/Rendering/VoronoiMeshBuilder.cpp Source/World/Rendering/VoronoiMeshRenderer.cpp
+    Source/Gameplay/BlockInteractor.cpp Source/SaveData.cpp Source/World/WorldEdits.cpp Source/Rendering/ChunkMeshBuilder.cpp Source/Rendering/ChunkMeshRenderer.cpp Source/World/ChunkMeshPipeline.cpp
+    Source/Rendering/VoronoiMeshBuilder.cpp Source/Rendering/VoronoiMeshRenderer.cpp
     Source/3rdparty/voro++/cell.cpp Source/3rdparty/voro++/common.cpp
     "${_AX_ROOT}/3rdparty/doctest/doctest.cpp")
   target_compile_definitions(chunk_data_tests PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
-  target_include_directories(chunk_data_tests PRIVATE Source Source/World Source/World/Generation Source/World/Rendering Source/3rdparty/voro++ "${_AX_ROOT}/3rdparty" "${_AX_ROOT}/3rdparty/doctest")
+  target_include_directories(chunk_data_tests PRIVATE Source Source/World Source/Generation Source/Rendering Source/3rdparty/voro++ "${_AX_ROOT}/3rdparty" "${_AX_ROOT}/3rdparty/doctest")
   target_link_libraries(chunk_data_tests PRIVATE ${_AX_CORE_LIB})
   if(WIN32)
     ax_sync_target_dlls(chunk_data_tests)
