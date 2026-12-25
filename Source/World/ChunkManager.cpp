@@ -110,7 +110,7 @@ void ChunkManager::shutdown()
     _unloadQueue.clear();
 
     // Удаляем все визуальные ноды из сцены
-    for (auto& [key, entry] : _chunks)
+    for (auto& [key, entry] : _store.entries())
     {
         if (entry.visualNode && _onUnload)
             _onUnload(entry.visualNode, key);
@@ -119,8 +119,7 @@ void ChunkManager::shutdown()
         if (entry.waterNode && _onUnload)
             _onUnload(entry.waterNode, key);
     }
-    _chunks.clear();
-    _edits.clear();  // Полное закрытие мира освобождает журнал правок
+    _store.clear();  // Полное закрытие мира освобождает журнал правок
 
     // Освобождаем общий водный материал (retain в getOrCreateWaterMaterial)
     AX_SAFE_RELEASE_NULL(_waterMaterial);
@@ -167,7 +166,7 @@ void ChunkManager::pause()
     // моменту все поставленные задачи сборки уже в _meshDone.
     processMeshResults(true);
     // Страховка: задачи, так и не дошедшие до результата, сбрасываем — чанк пересоберётся после resume.
-    for (auto& [k, e] : _chunks)
+    for (auto& [k, e] : _store.entries())
     {
         if (e.meshJob)
         {
@@ -178,14 +177,14 @@ void ChunkManager::pause()
     _meshInFlight = 0;
 
     // Шаг 4: Очищаем очередь генерации (при resume заполним заново).
-    // НЕ очищаем _chunks — это ядро данных.
+    // НЕ очищаем _store.entries() — это ядро данных.
     // Используем clearAndReset вместо прямого доступа к полям. Сбрасываем флаг для будущего resume
     // _genQueue.queue.clear(); // TODO проверить как работало до и как теперь
     // _genQueue.stop = false;
     _genQueue.clearAndReset();
     _genPendingSet.clear();
 
-    AXLOGI("ChunkManager: paused, {} chunks preserved", _chunks.size());
+    AXLOGI("ChunkManager: paused, {} chunks preserved", _store.entries().size());
 }
 
 // =========================================================================
@@ -226,7 +225,7 @@ void ChunkManager::resume()
             // Текстура обновлена, но материал чанков ссылается на старую.
             // Нужно перестроить визуальные ноды для чанков с материалом.
             AXLOGW("ChunkManager: texture reloaded after context loss, marking all chunks dirty");
-            for (auto& [key, entry] : _chunks)
+            for (auto& [key, entry] : _store.entries())
             {
                 if (entry.status == ChunkStatus::Active && entry.visualNode)
                 {
@@ -236,7 +235,7 @@ void ChunkManager::resume()
         }
     }
 
-    AXLOGI("ChunkManager: resumed, {} chunks alive, workers restarted", _chunks.size());
+    AXLOGI("ChunkManager: resumed, {} chunks alive, workers restarted", _store.entries().size());
 }
 
 // =========================================================================
@@ -297,7 +296,7 @@ void ChunkManager::update(const ax::Vec3& playerWorldPos)
     {
         _lastPlayerChunk = playerChunk;
         // Выгрузка запускается только при реальном перемещении игрока,
-        // так как это тяжёлая операция с итерацией по всей карте _chunks.
+        // так как это тяжёлая операция с итерацией по всей карте _store.entries().
         collectChunksToUnload(playerChunk);
     }
 
@@ -316,8 +315,8 @@ void ChunkManager::update(const ax::Vec3& playerWorldPos)
 BlockId ChunkManager::getBlockAtWorldPos(const ax::Vec3& worldPos) const
 {
     ChunkKey key = worldToChunk(worldPos);
-    auto it      = _chunks.find(key);
-    if (it == _chunks.end() || it->second.status != ChunkStatus::Active)
+    auto it      = _store.entries().find(key);
+    if (it == _store.entries().end() || it->second.status != ChunkStatus::Active)
         return BLOCK_AIR;
     if (!it->second.chunkData)
         return BLOCK_AIR;
@@ -344,8 +343,8 @@ void ChunkManager::collectChunksToLoad(const ChunkKey& playerChunk)
     std::vector<std::pair<int, ChunkKey>> candidates;
     candidates.reserve((rd * 2 + 1) * (rd * 2 + 1));
     chunk_streaming::forEachVisible(playerChunk, rd, [&](const ChunkKey& key, int dist) {
-        auto it = _chunks.find(key);
-        if (it != _chunks.end() && it->second.status != ChunkStatus::None)
+        auto it = _store.entries().find(key);
+        if (it != _store.entries().end() && it->second.status != ChunkStatus::None)
             return;
         if (_genPendingSet.count(key))
             return;
@@ -370,7 +369,7 @@ void ChunkManager::collectChunksToLoad(const ChunkKey& playerChunk)
 
         // push() вернул true → слот зарезервирован. Теперь безопасно модифицируем состояние.
         // try_emplace возвращает pair<iterator, bool>, где bool = true если запись новая.
-        auto [it, inserted] = _chunks.try_emplace(key);
+        auto [it, inserted] = _store.entries().try_emplace(key);
         auto& entry         = it->second;
         entry.generationRequest = generation.request;
         entry.status        = ChunkStatus::QueuedForGen;
@@ -391,13 +390,13 @@ void ChunkManager::collectChunksToUnload(const ChunkKey& playerChunk)
     if (_paused)
         return;
 
-    for (auto it = _chunks.begin(); it != _chunks.end();)
+    for (auto it = _store.entries().begin(); it != _store.entries().end();)
     {
         const auto& key = it->first;
         auto& entry     = it->second;
         if (entry.status == ChunkStatus::None)
         {
-            it = _chunks.erase(it);
+            it = _store.entries().erase(it);
             continue;
         }
         if (entry.status == ChunkStatus::QueuedForUnload)
@@ -412,8 +411,8 @@ void ChunkManager::collectChunksToUnload(const ChunkKey& playerChunk)
                                           {key.x, key.y, key.z - 1}, {key.x, key.y, key.z + 1}};
             for (const auto& nk : neighbors)
             {
-                auto nit = _chunks.find(nk);
-                if (nit != _chunks.end() && nit->second.status == ChunkStatus::Active)
+                auto nit = _store.entries().find(nk);
+                if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active)
                     nit->second.dirty = true;
             }
             cancelMeshJob(entry);  // воркеру незачем собирать меш выгружаемого чанка
@@ -437,8 +436,8 @@ ax::Node* ChunkManager::buildChunkVisualNode(const ChunkKey& key, ChunkData& dat
     const ChunkData* neighborZ1 = nullptr;
     auto getNeighborData        = [&](int dx, int dz) -> const ChunkData* {
         ChunkKey nk{key.x + dx, key.y, key.z + dz};
-        auto nit = _chunks.find(nk);
-        if (nit != _chunks.end() && nit->second.status == ChunkStatus::Active && nit->second.chunkData)
+        auto nit = _store.entries().find(nk);
+        if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active && nit->second.chunkData)
         {
             return nit->second.chunkData.get();
         }
@@ -485,8 +484,8 @@ ax::Node* ChunkManager::buildWaterVisualNode(const ChunkKey& key, ChunkData& dat
 {
     // Активные соседи нужны для бесшовного стыка поверхности воды.
     auto getNeighborData = [&](int dx, int dz) -> const ChunkData* {
-        auto it = _chunks.find(ChunkKey{key.x + dx, key.y, key.z + dz});
-        if (it != _chunks.end() && it->second.status == ChunkStatus::Active && it->second.chunkData)
+        auto it = _store.entries().find(ChunkKey{key.x + dx, key.y, key.z + dz});
+        if (it != _store.entries().end() && it->second.status == ChunkStatus::Active && it->second.chunkData)
             return it->second.chunkData.get();
         return nullptr;
     };
@@ -517,8 +516,8 @@ ChunkWorkStamp ChunkManager::meshStamp(const ChunkKey& key, const ChunkEntry& en
                                   {key.x, key.y, key.z - 1}, {key.x, key.y, key.z + 1}};
     for (size_t i = 0; i < 4; ++i)
     {
-        auto it = _chunks.find(neighbors[i]);
-        if (it != _chunks.end() && it->second.status == ChunkStatus::Active && it->second.chunkData)
+        auto it = _store.entries().find(neighbors[i]);
+        if (it != _store.entries().end() && it->second.status == ChunkStatus::Active && it->second.chunkData)
             stamp.neighbors[i] = it->second.revision;
     }
     return stamp;
@@ -543,8 +542,8 @@ bool ChunkManager::scheduleMeshJob(const ChunkKey& key, ChunkEntry& entry)
     job->self = std::make_unique<ChunkData>(*entry.chunkData);
 
     auto snapshotNeighbor = [&](int dx, int dz) -> std::unique_ptr<ChunkData> {
-        auto nit = _chunks.find(ChunkKey{key.x + dx, key.y, key.z + dz});
-        if (nit != _chunks.end() && nit->second.status == ChunkStatus::Active && nit->second.chunkData)
+        auto nit = _store.entries().find(ChunkKey{key.x + dx, key.y, key.z + dz});
+        if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active && nit->second.chunkData)
             return std::make_unique<ChunkData>(*nit->second.chunkData);
         return nullptr;
     };
@@ -595,8 +594,8 @@ void ChunkManager::processMeshResults(bool force)
         const std::shared_ptr<MeshJob>& job = done[i];
         --_meshInFlight;
 
-        auto it = _chunks.find(job->key);
-        if (it == _chunks.end() || it->second.meshJob != job)
+        auto it = _store.entries().find(job->key);
+        if (it == _store.entries().end() || it->second.meshJob != job)
             continue;  // чанк выгружен / задача отменена / чанк пересоздан
         ChunkEntry& e = it->second;
         e.meshJob.reset();
@@ -675,13 +674,13 @@ void ChunkManager::processReadyChunks(bool force)
 
         auto& result = ready[i];
         const ChunkKey key = result.data->getKey();
-        auto it = _chunks.find(key);
-        if (it == _chunks.end() || it->second.status != ChunkStatus::QueuedForGen ||
+        auto it = _store.entries().find(key);
+        if (it == _store.entries().end() || it->second.status != ChunkStatus::QueuedForGen ||
             !result.stamp.matches({_worldEpoch, it->second.generationRequest}))
             continue;  // Старый результат не должен затронуть новый запрос того же ключа
 
         // Применяем актуальные правки в главном потоке до публикации чанка.
-        _edits.apply(*result.data);
+        _store.applyEdits(*result.data);
         it->second.chunkData = std::move(result.data);
         it->second.revision = ++_workSerial;
 
@@ -700,8 +699,8 @@ void ChunkManager::processReadyChunks(bool force)
                                        {key.x, key.y, key.z + 1}};
             for (const auto& nk : neighborKeys)
             {
-                auto nit = _chunks.find(nk);
-                if (nit != _chunks.end() && nit->second.status == ChunkStatus::Active && !nit->second.dirty)
+                auto nit = _store.entries().find(nk);
+                if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active && !nit->second.dirty)
                 {
                     nit->second.dirty = true;
                 }
@@ -722,8 +721,8 @@ void ChunkManager::processReadyChunks(bool force)
                 {key.x - 1, key.y, key.z}, {key.x + 1, key.y, key.z}, {key.x, key.y, key.z - 1}, {key.x, key.y, key.z + 1}};
             for (const auto& nk : nbKeys)
             {
-                auto nit = _chunks.find(nk);
-                if (nit != _chunks.end() && nit->second.status == ChunkStatus::Active && !nit->second.dirty)
+                auto nit = _store.entries().find(nk);
+                if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active && !nit->second.dirty)
                     nit->second.dirty = true;
             }
             ++processed;
@@ -747,8 +746,8 @@ void ChunkManager::processReadyChunks(bool force)
             {key.x - 1, key.y, key.z}, {key.x + 1, key.y, key.z}, {key.x, key.y, key.z - 1}, {key.x, key.y, key.z + 1}};
         for (const auto& nk : neighborKeys)
         {
-            auto nit = _chunks.find(nk);
-            if (nit != _chunks.end() && nit->second.status == ChunkStatus::Active && !nit->second.dirty)
+            auto nit = _store.entries().find(nk);
+            if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active && !nit->second.dirty)
             {
                 nit->second.dirty = true;
             }
@@ -786,7 +785,7 @@ void ChunkManager::processDirtyChunks()
         // Кандидаты: dirty, без задачи в полёте, соседи «осели». Ставим ближайшие к игроку.
         const ChunkKey pc = worldToChunk(_playerWorldPos);
         std::vector<std::pair<int, ChunkKey>> cands;
-        for (auto& [key, entry] : _chunks)
+        for (auto& [key, entry] : _store.entries())
         {
             if (!entry.dirty || entry.status != ChunkStatus::Active || !entry.chunkData || entry.meshJob ||
                 neighborsPending(key))
@@ -814,8 +813,8 @@ void ChunkManager::processDirtyChunks()
         {
             if (scheduled >= _cfg.streaming.maxDirtyRebuildsPerFrame)
                 break;
-            auto it = _chunks.find(key);
-            if (it == _chunks.end() || !scheduleMeshJob(key, it->second))
+            auto it = _store.entries().find(key);
+            if (it == _store.entries().end() || !scheduleMeshJob(key, it->second))
                 break;  // лимит в полёте/пауза — повторим в следующем кадре
             ++scheduled;
         }
@@ -823,7 +822,7 @@ void ChunkManager::processDirtyChunks()
     }
 
     std::vector<ChunkKey> dirtyKeys;
-    for (auto& [key, entry] : _chunks)
+    for (auto& [key, entry] : _store.entries())
     {
         if (entry.dirty && entry.status == ChunkStatus::Active && entry.chunkData && !neighborsPending(key))
         {
@@ -834,8 +833,8 @@ void ChunkManager::processDirtyChunks()
     }
     for (const auto& key : dirtyKeys)
     {
-        auto it = _chunks.find(key);
-        if (it == _chunks.end() || !it->second.dirty || it->second.status != ChunkStatus::Active ||
+        auto it = _store.entries().find(key);
+        if (it == _store.entries().end() || !it->second.dirty || it->second.status != ChunkStatus::Active ||
             !it->second.chunkData)
         {
             continue;
@@ -876,8 +875,8 @@ void ChunkManager::processUnloadQueue()
     while (it != _unloadQueue.end() && processed < _cfg.streaming.maxUnloadsPerFrame)
     {
         const ChunkKey& key = *it;
-        auto mapIt          = _chunks.find(key);
-        if (mapIt != _chunks.end() && mapIt->second.status == ChunkStatus::QueuedForUnload)
+        auto mapIt          = _store.entries().find(key);
+        if (mapIt != _store.entries().end() && mapIt->second.status == ChunkStatus::QueuedForUnload)
         {
             if (mapIt->second.visualNode && _onUnload)
                 _onUnload(mapIt->second.visualNode, key);
@@ -886,7 +885,7 @@ void ChunkManager::processUnloadQueue()
             if (mapIt->second.waterNode && _onUnload)
                 _onUnload(mapIt->second.waterNode, key);
             cancelMeshJob(mapIt->second);
-            _chunks.erase(mapIt);
+            _store.entries().erase(mapIt);
             _genPendingSet.erase(key);
             it = _unloadQueue.erase(it);
             ++processed;
@@ -913,7 +912,7 @@ void ChunkManager::updateChunkFog()
     float px = _playerWorldPos.x;
     float pz = _playerWorldPos.z;
 
-    for (auto& [key, entry] : _chunks)
+    for (auto& [key, entry] : _store.entries())
     {
         if (entry.status != ChunkStatus::Active)
             continue;
@@ -941,15 +940,15 @@ void ChunkManager::updateChunkFog()
 // =========================================================================
 ax::Node* ChunkManager::getChunkNode(const ChunkKey& key) const
 {
-    auto it = _chunks.find(key);
-    if (it != _chunks.end() && it->second.status == ChunkStatus::Active)
+    auto it = _store.entries().find(key);
+    if (it != _store.entries().end() && it->second.status == ChunkStatus::Active)
         return it->second.visualNode;
     return nullptr;
 }
 bool ChunkManager::isChunkActive(const ChunkKey& key) const
 {
-    auto it = _chunks.find(key);
-    return it != _chunks.end() && it->second.status == ChunkStatus::Active;
+    auto it = _store.entries().find(key);
+    return it != _store.entries().end() && it->second.status == ChunkStatus::Active;
 }
 
 // =========================================================================
@@ -967,7 +966,7 @@ void ChunkManager::setPixelArtAA(bool enabled)
 
     // 2) Помечаем активные чанки dirty — ноды пересоберутся в processDirtyChunks()
     //    уже с актуальным _cfg.render.pixelArtAA (с программой или на чистом UNLIT).
-    for (auto& [key, entry] : _chunks)
+    for (auto& [key, entry] : _store.entries())
     {
         if (entry.status == ChunkStatus::Active && entry.visualNode)
             entry.dirty = true;
@@ -1048,8 +1047,8 @@ void ChunkManager::applyTextureFilter()
 bool ChunkManager::setBlockAtWorldPos(const ax::Vec3& worldPos, BlockId id)
 {
     ChunkKey key = worldToChunk(worldPos);
-    auto it      = _chunks.find(key);
-    if (it == _chunks.end())
+    auto it      = _store.entries().find(key);
+    if (it == _store.entries().end())
         return false;
 
     ChunkEntry& entry = it->second;
@@ -1071,7 +1070,7 @@ bool ChunkManager::setBlockAtWorldPos(const ax::Vec3& worldPos, BlockId id)
     const BlockId previous = entry.chunkData->getBlock(lx, ly, lz);
     if (previous == id)
         return true;
-    _edits.record(key, lx, ly, lz, previous, id);
+    _store.recordEdit(key, lx, ly, lz, previous, id);
     entry.chunkData->setBlock(lx, ly, lz, id);
     entry.revision = ++_workSerial;
     entry.dirty = true;
@@ -1101,8 +1100,8 @@ bool ChunkManager::setBlockAtWorldPos(const ax::Vec3& worldPos, BlockId id)
         else
             neighborKey.z += dir;
 
-        auto nit = _chunks.find(neighborKey);
-        if (nit != _chunks.end() && nit->second.status == ChunkStatus::Active)
+        auto nit = _store.entries().find(neighborKey);
+        if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active)
         {
             nit->second.dirty = true;
         }
