@@ -37,24 +37,9 @@ void ChunkManager::init(const Config& cfg)
 
     _scheduler.queue().maxSize = static_cast<size_t>(_cfg.streaming.maxQueueSize);
 
-    // Атлас террейна: процедурная генерация из сида (TextureFactory.h) или прежний PNG.
-    _terrainAtlas = _cfg.render.proceduralTextures
-                        ? texgen::createTerrainAtlas(_cfg.render.textureSeed)
-                        : ax::Director::getInstance()->getTextureCache()->addImage("textures/terrain_atlas.png");
-
-    if (!_terrainAtlas)
-    {
-        AXLOGE("ChunkManager: terrain atlas not found, creating 1x1 white fallback");
-        auto* image           = new ax::Image();
-        unsigned char white[] = {255, 255, 255, 255};
-        image->initWithRawData(white, sizeof(white), 1, 1, 8);
-        _terrainAtlas = ax::Director::getInstance()->getTextureCache()->addImage(image, "fallback_white");
-        image->release();
-    }
+    _terrainAtlas = chunkvisual::loadTerrainAtlas(_cfg.render, true);
     AX_ASSERT(_terrainAtlas != nullptr && "Failed to create even fallback texture!");
-
-    // Применяем фильтрацию текстур из конфигурации
-    applyTextureFilter();
+    chunkvisual::applyTextureFilter(_terrainAtlas, _cfg.render);
 
     // Вынос запуска воркеров в отдельный метод
     startWorkers();
@@ -188,10 +173,8 @@ void ChunkManager::resume()
     // текстура станет невалидной. Пересоздаём из кэша.
     if (!_terrainAtlas || _terrainAtlas->getPixelsWide() <= 0)
     {
-        _terrainAtlas = _cfg.render.proceduralTextures
-                            ? texgen::createTerrainAtlas(_cfg.render.textureSeed)
-                            : ax::Director::getInstance()->getTextureCache()->addImage("textures/terrain_atlas.png");
-        applyTextureFilter();
+        _terrainAtlas = chunkvisual::loadTerrainAtlas(_cfg.render, false);
+        chunkvisual::applyTextureFilter(_terrainAtlas, _cfg.render);
         // Общий водный материал держит старую (невалидную) текстуру → сбрасываем,
         // чтобы getOrCreateWaterMaterial пересоздал его с новым атласом.
         AX_SAFE_RELEASE_NULL(_waterMaterial);
@@ -399,73 +382,25 @@ void ChunkManager::collectChunksToUnload(const ChunkKey& playerChunk)
     }
 }
 
-// =========================================================================
-//  buildChunkVisualNode
-// =========================================================================
+// Активные соседи нужны для отсечения граней на стыках земли и воды.
+const ChunkData* ChunkManager::activeNeighbor(const ChunkKey& key, int dx, int dz) const
+{
+    auto it = _store.entries().find(ChunkKey{key.x + dx, key.y, key.z + dz});
+    if (it != _store.entries().end() && it->second.status == ChunkStatus::Active)
+        return it->second.chunkData.get();
+    return nullptr;
+}
+
 ax::Node* ChunkManager::buildChunkVisualNode(const ChunkKey& key, ChunkData& data)
 {
-    // Получение данных соседей для кросс-чанкового face culling
-    const ChunkData* neighborX0 = nullptr;
-    const ChunkData* neighborX1 = nullptr;
-    const ChunkData* neighborZ0 = nullptr;
-    const ChunkData* neighborZ1 = nullptr;
-    auto getNeighborData        = [&](int dx, int dz) -> const ChunkData* {
-        ChunkKey nk{key.x + dx, key.y, key.z + dz};
-        auto nit = _store.entries().find(nk);
-        if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active && nit->second.chunkData)
-        {
-            return nit->second.chunkData.get();
-        }
-        return nullptr;
-    };
-    neighborX0 = getNeighborData(-1, 0);
-    neighborX1 = getNeighborData(1, 0);
-    neighborZ0 = getNeighborData(0, -1);
-    neighborZ1 = getNeighborData(0, 1);
-
-    // Мешбилдинг
-    // Используем ax::IndexArray вместо std::vector<uint16_t>
-    // для совместимости с Mesh::create(const IndexArray& indices).
-    // Конструктор по умолчанию IndexArray() инициализирует stride=2 (U_SHORT).
-    ax::IndexArray inds;
-    ax::Mesh* mesh = nullptr;
-    if (_cfg.world.voronoiTerrain)
-    {
-        // Воронои-меш легко переваливает за 65535 вершин → 32-битные индексы.
-        inds = ax::IndexArray(ax::backend::IndexFormat::U_INT);
-        std::vector<voronoi::Vertex> vverts;
-        if (!voronoi::buildChunkMesh(key, _cfg.world.biomes, data, neighborX0, neighborX1, neighborZ0, neighborZ1,
-                                     vverts, inds))
-            AXLOGW("ChunkManager: voronoi mesh truncated at {} vertices (chunk {},{},{})", vverts.size(), key.x,
-                   key.y, key.z);
-        if (vverts.empty())
-            return nullptr;
-        mesh = voronoi::createMesh(vverts, inds, _terrainAtlas);
-    }
-    else
-    {
-        std::vector<ChunkVertex> verts;
-        buildChunkMesh(data, neighborX0, neighborX1, neighborZ0, neighborZ1, verts, inds);
-        if (verts.empty())
-            return nullptr;
-        mesh = createMesh(verts, inds, _terrainAtlas);
-    }
-    if (!mesh)
-        return nullptr;
-    return chunkvisual::finishChunkNode(key, mesh, _terrainAtlas, _cfg.world.voronoiTerrain, _cfg.render.pixelArtAA);
+    return chunkvisual::createTerrainNode(key, data, activeNeighbor(key, -1, 0), activeNeighbor(key, 1, 0),
+                                         activeNeighbor(key, 0, -1), activeNeighbor(key, 0, 1), _cfg, _terrainAtlas);
 }
 
 ax::Node* ChunkManager::buildWaterVisualNode(const ChunkKey& key, ChunkData& data)
 {
-    // Активные соседи нужны для бесшовного стыка поверхности воды.
-    auto getNeighborData = [&](int dx, int dz) -> const ChunkData* {
-        auto it = _store.entries().find(ChunkKey{key.x + dx, key.y, key.z + dz});
-        if (it != _store.entries().end() && it->second.status == ChunkStatus::Active && it->second.chunkData)
-            return it->second.chunkData.get();
-        return nullptr;
-    };
-    return chunkvisual::createWaterNode(key, data, getNeighborData(-1, 0), getNeighborData(1, 0),
-                                       getNeighborData(0, -1), getNeighborData(0, 1),
+    return chunkvisual::createWaterNode(key, data, activeNeighbor(key, -1, 0), activeNeighbor(key, 1, 0),
+                                       activeNeighbor(key, 0, -1), activeNeighbor(key, 0, 1),
                                        _terrainAtlas, _waterMaterial,
                                        static_cast<float>(_cfg.streaming.renderDistance * CHUNK_SIZE_X),
                                        FOG_START_FACTOR, FOG_END_FACTOR, WATER_NODE_TAG);
@@ -878,10 +813,7 @@ void ChunkManager::processUnloadQueue()
 void ChunkManager::updateChunkFog()
 {
     float maxDist = static_cast<float>(_cfg.streaming.renderDistance * CHUNK_SIZE_X);
-    float fogStartDist = maxDist * FOG_START_FACTOR;
-    float fogEndDist = maxDist * FOG_END_FACTOR;
-    float fogRange = fogEndDist - fogStartDist;
-    if (fogRange <= 0.0f)
+    if (maxDist * FOG_END_FACTOR - maxDist * FOG_START_FACTOR <= 0.0f)
         return;
 
     float px = _playerWorldPos.x;
@@ -899,10 +831,7 @@ void ChunkManager::updateChunkFog()
 
         float dx = center.x - px;
         float dz = center.z - pz;
-        float dist = std::sqrt(dx * dx + dz * dz);
-
-        float fogFactor = 1.0f - std::clamp((dist - fogStartDist) / fogRange, 0.0f, 1.0f);
-        uint8_t opacity = static_cast<uint8_t>(fogFactor * 255.0f);
+        const uint8_t opacity = chunkvisual::fogOpacity(dx, dz, maxDist, FOG_START_FACTOR, FOG_END_FACTOR);
 
         if (entry.visualNode)
             entry.visualNode->setOpacity(opacity);
@@ -937,7 +866,7 @@ void ChunkManager::setPixelArtAA(bool enabled)
 
     // 1) Сэмплер атласа: LINEAR_MIPMAP_LINEAR для AA-шейдера, иначе режим из конфига.
     //    Действует немедленно для всех нодов (текстура общая).
-    applyTextureFilter();
+    chunkvisual::applyTextureFilter(_terrainAtlas, _cfg.render);
 
     // 2) Помечаем активные чанки dirty — ноды пересоберутся в processDirtyChunks()
     //    уже с актуальным _cfg.render.pixelArtAA (с программой или на чистом UNLIT).
@@ -952,69 +881,6 @@ void ChunkManager::setPixelArtAA(bool enabled)
 // =========================================================================
 //  Фильтрация текстур
 // =========================================================================
-void ChunkManager::applyTextureFilter()
-{
-    if (!_terrainAtlas)
-        return;
-
-    // Настройка параметров текстуры для пиксельной фильтрации
-    ax::Texture2D::TexParams texParams;
-
-    // Режим pixel-art AA: атлас должен быть ЛИНЕЙНЫМ (+ мипы), «резкость»
-    // текселей восстанавливает фрагментный шейдер custom/terrain_fs по fwidth.
-    if (_cfg.render.pixelArtAA)
-    {
-        texParams.magFilter = ax::backend::SamplerFilter::LINEAR;
-        texParams.minFilter = ax::backend::SamplerFilter::LINEAR_MIPMAP_LINEAR;
-        if (!_terrainAtlas->hasMipmaps())
-        {
-            _terrainAtlas->generateMipmap();
-            AXLOGI("ChunkManager: mipmaps generated");
-        }
-        _terrainAtlas->setTexParameters(texParams);
-        AXLOGI("ChunkManager: texture filter = LINEAR_MIPMAP_LINEAR (pixel-art AA shader)");
-        return;
-    }
-
-    switch (_cfg.render.textureFilter)
-    {
-    case TextureFilterMode::NEAREST:
-        texParams.magFilter = ax::backend::SamplerFilter::NEAREST;
-        texParams.minFilter = ax::backend::SamplerFilter::NEAREST;
-        AXLOGI("ChunkManager: texture filter = NEAREST");
-        break;
-
-    case TextureFilterMode::NEAREST_MIPMAP_NEAREST:
-        texParams.magFilter = ax::backend::SamplerFilter::NEAREST;
-        texParams.minFilter = ax::backend::SamplerFilter::NEAREST_MIPMAP_NEAREST;
-        // Автоматическая генерация mipmaps при первом использовании
-        if (!_terrainAtlas->hasMipmaps())
-        {
-            _terrainAtlas->generateMipmap();
-            AXLOGI("ChunkManager: mipmaps generated");
-        }
-        AXLOGI("ChunkManager: texture filter = NEAREST_MIPMAP_NEAREST");
-        break;
-
-    case TextureFilterMode::NEAREST_MIPMAP_LINEAR:
-        // NEAREST внутри мип-уровня (тексели резкие, как пиксель-арт), но ЛИНЕЙНО
-        // между двумя ближайшими уровнями — убирает «скачки» мипов при движении
-        // камеры (главный источник дрожания дальних кубов), без анизотропии.
-        texParams.magFilter = ax::backend::SamplerFilter::NEAREST;
-        texParams.minFilter = ax::backend::SamplerFilter::NEAREST_MIPMAP_LINEAR;
-        if (!_terrainAtlas->hasMipmaps())
-        {
-            _terrainAtlas->generateMipmap();
-            AXLOGI("ChunkManager: mipmaps generated");
-        }
-        AXLOGI("ChunkManager: texture filter = NEAREST_MIPMAP_LINEAR");
-        break;
-    }
-
-    // Применяем параметры к текстуре-атласу
-    _terrainAtlas->setTexParameters(texParams);
-}
-
 // =========================================================================
 //  Установка типа блока по мировым координатам
 // =========================================================================

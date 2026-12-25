@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "ChunkMeshBuilder.h"
+#include "ChunkVisuals.h"
 
 TEST_CASE("Кубический меш: пустой чанк")
 {
@@ -43,4 +44,17 @@ TEST_CASE("Кубический меш: вода не закрывает гра�
     buildChunkMesh(chunk, nullptr, nullptr, nullptr, nullptr, vertices, indices);
     CHECK(vertices.size() == 24);
     CHECK(indices.size() == 36);
+}
+
+
+TEST_CASE("Туман: ближние, переходные и дальние чанки")
+{
+    CHECK(chunkvisual::fogOpacity(0, 0, 100, 0.55f, 1.0f) == 255);
+    CHECK(chunkvisual::fogOpacity(55, 0, 100, 0.55f, 1.0f) == 255);
+    CHECK(chunkvisual::fogOpacity(100, 0, 100, 0.55f, 1.0f) == 0);
+    CHECK(chunkvisual::fogOpacity(0, -120, 100, 0.55f, 1.0f) == 0);
+    const auto middle = chunkvisual::fogOpacity(0, 77.5f, 100, 0.55f, 1.0f);
+    CHECK(middle >= 126);
+    CHECK(middle <= 128);
+    CHECK(chunkvisual::fogOpacity(100, 0, 0, 0.55f, 1.0f) == 255);
 }

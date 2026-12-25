@@ -2,6 +2,10 @@
 #include "ChunkMeshPipeline.h"
 #include "VoronoiMeshBuilder.h"
 #include "axmol.h"
+#include "WorldSettings.h"
+#include "TextureFactory.h"
+#include <algorithm>
+#include <cmath>
 
 namespace chunkvisual
 {
@@ -12,6 +16,123 @@ ax::Vec3 worldPosition(const ChunkKey& key)
     const auto pos = voxel::chunkToWorld(key);
     return {pos.x, pos.y, pos.z};
 }
+}
+
+ax::Texture2D* loadTerrainAtlas(const RenderSettings& settings, bool allowFallback)
+{
+    auto* atlas = settings.proceduralTextures
+                      ? texgen::createTerrainAtlas(settings.textureSeed)
+                      : ax::Director::getInstance()->getTextureCache()->addImage("textures/terrain_atlas.png");
+    if (!atlas && allowFallback)
+    {
+        AXLOGE("ChunkVisuals: terrain atlas not found, creating 1x1 white fallback");
+        auto* image = new ax::Image();
+        unsigned char white[] = {255, 255, 255, 255};
+        image->initWithRawData(white, sizeof(white), 1, 1, 8);
+        atlas = ax::Director::getInstance()->getTextureCache()->addImage(image, "fallback_white");
+        image->release();
+    }
+    return atlas;
+}
+
+void applyTextureFilter(ax::Texture2D* atlas, const RenderSettings& settings)
+{
+    if (!atlas)
+        return;
+
+    // Настройка параметров текстуры для пиксельной фильтрации
+    ax::Texture2D::TexParams texParams;
+
+    // Режим pixel-art AA: атлас должен быть ЛИНЕЙНЫМ (+ мипы), «резкость»
+    // текселей восстанавливает фрагментный шейдер custom/terrain_fs по fwidth.
+    if (settings.pixelArtAA)
+    {
+        texParams.magFilter = ax::backend::SamplerFilter::LINEAR;
+        texParams.minFilter = ax::backend::SamplerFilter::LINEAR_MIPMAP_LINEAR;
+        if (!atlas->hasMipmaps())
+        {
+            atlas->generateMipmap();
+            AXLOGI("ChunkVisuals: mipmaps generated");
+        }
+        atlas->setTexParameters(texParams);
+        AXLOGI("ChunkVisuals: texture filter = LINEAR_MIPMAP_LINEAR (pixel-art AA shader)");
+        return;
+    }
+
+    switch (settings.textureFilter)
+    {
+    case TextureFilterMode::NEAREST:
+        texParams.magFilter = ax::backend::SamplerFilter::NEAREST;
+        texParams.minFilter = ax::backend::SamplerFilter::NEAREST;
+        AXLOGI("ChunkVisuals: texture filter = NEAREST");
+        break;
+
+    case TextureFilterMode::NEAREST_MIPMAP_NEAREST:
+        texParams.magFilter = ax::backend::SamplerFilter::NEAREST;
+        texParams.minFilter = ax::backend::SamplerFilter::NEAREST_MIPMAP_NEAREST;
+        // Автоматическая генерация mipmaps при первом использовании
+        if (!atlas->hasMipmaps())
+        {
+            atlas->generateMipmap();
+            AXLOGI("ChunkVisuals: mipmaps generated");
+        }
+        AXLOGI("ChunkVisuals: texture filter = NEAREST_MIPMAP_NEAREST");
+        break;
+
+    case TextureFilterMode::NEAREST_MIPMAP_LINEAR:
+        // NEAREST внутри мип-уровня (тексели резкие, как пиксель-арт), но ЛИНЕЙНО
+        // между двумя ближайшими уровнями — убирает «скачки» мипов при движении
+        // камеры (главный источник дрожания дальних кубов), без анизотропии.
+        texParams.magFilter = ax::backend::SamplerFilter::NEAREST;
+        texParams.minFilter = ax::backend::SamplerFilter::NEAREST_MIPMAP_LINEAR;
+        if (!atlas->hasMipmaps())
+        {
+            atlas->generateMipmap();
+            AXLOGI("ChunkVisuals: mipmaps generated");
+        }
+        AXLOGI("ChunkVisuals: texture filter = NEAREST_MIPMAP_LINEAR");
+        break;
+    }
+
+    // Применяем параметры к текстуре-атласу
+    atlas->setTexParameters(texParams);
+}
+
+ax::Node* createTerrainNode(const ChunkKey& key, const ChunkData& data,
+                            const ChunkData* neighborX0, const ChunkData* neighborX1,
+                            const ChunkData* neighborZ0, const ChunkData* neighborZ1,
+                            const WorldSettings& settings, ax::Texture2D* atlas)
+{
+    // Мешбилдинг
+    // Используем ax::IndexArray вместо std::vector<uint16_t>
+    // для совместимости с Mesh::create(const IndexArray& indices).
+    // Конструктор по умолчанию IndexArray() инициализирует stride=2 (U_SHORT).
+    ax::IndexArray inds;
+    ax::Mesh* mesh = nullptr;
+    if (settings.world.voronoiTerrain)
+    {
+        // Воронои-меш легко переваливает за 65535 вершин → 32-битные индексы.
+        inds = ax::IndexArray(ax::backend::IndexFormat::U_INT);
+        std::vector<voronoi::Vertex> vverts;
+        if (!voronoi::buildChunkMesh(key, settings.world.biomes, data, neighborX0, neighborX1, neighborZ0, neighborZ1,
+                                     vverts, inds))
+            AXLOGW("ChunkVisuals: voronoi mesh truncated at {} vertices (chunk {},{},{})", vverts.size(), key.x,
+                   key.y, key.z);
+        if (vverts.empty())
+            return nullptr;
+        mesh = voronoi::createMesh(vverts, inds, atlas);
+    }
+    else
+    {
+        std::vector<ChunkVertex> verts;
+        buildChunkMesh(data, neighborX0, neighborX1, neighborZ0, neighborZ1, verts, inds);
+        if (verts.empty())
+            return nullptr;
+        mesh = createMesh(verts, inds, atlas);
+    }
+    if (!mesh)
+        return nullptr;
+    return chunkvisual::finishChunkNode(key, mesh, atlas, settings.world.voronoiTerrain, settings.render.pixelArtAA);
 }
 
 // =========================================================================

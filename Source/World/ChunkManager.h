@@ -433,25 +433,7 @@ private:
 
     /// @} // конец группы "Внутренние структуры данных"
 
-    /**
-     * @brief Применяет настройки фильтрации текстур к атласу _terrainAtlas.
-     *
-     * Конфигурирует параметры сэмплирования (Sampler/Texture Parameters)
-     * согласно выбранному режиму в * _cfg.render.textureFilter. Поддерживает
-     * NEAREST (классический * pixel-art) и NEAREST_MIPMAP_NEAREST (pixel-art
-     * mipmaps для устранения мерцания на дальних дистанциях).
-     *
-     * @details
-     * Вызывается в init() при первичной загрузке атласа и в resume() после
-     * context loss. Автоматически генерирует mipmaps при необходимости.
-     *
-     * @warning Не потокобезопасен! Только главный поток.
-     *
-     * @see
-     * TextureFilterMode
 
-     */
-    void applyTextureFilter();
 
     // ========================================================================
     /** @name Приватные методы: управление потоками
@@ -652,18 +634,9 @@ private:
      * @param data Воксельные данные чанка
      * @return ax::Node* или nullptr если вода отсутствует
      */
+    /// @brief Данные активного соседа доступны только в главном потоке.
+    const ChunkData* activeNeighbor(const ChunkKey& key, int dx, int dz) const;
     ax::Node* buildWaterVisualNode(const ChunkKey& key, ChunkData& data);
-
-    /**
-     * @brief Возвращает общий render-state-материал для всех водных нодов.
-     *
-     * Лениво создаёт и retain'ит единый MeshMaterial (blend/depth/cull + атлас
-     * в u_tex0). Программа водного шейдера ставится per-node через
-     * setProgramState (нужен индивидуальный u_chunkOrigin). Шаринг безопасен:
-     * Mesh::setProgramState копирует state-block в свой материал, не мутируя общий.
-     * Освобождается в shutdown(), сбрасывается при context-loss в resume().
-     * @return MeshMaterial* (retained, владеет ChunkManager) или nullptr при ошибке.
-     */
 
     /// @} // конец группы "Построение визуализации"
 
