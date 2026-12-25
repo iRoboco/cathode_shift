@@ -13,34 +13,19 @@ bool VoxelTargetVisuals::init(ax::Node* owner, ChunkManager* mgr)
         return false;
     _owner = owner;
     _mgr = mgr;
-    // Получаем текстуру атласа из ChunkManager или создаём fallback
-    // Примечание: ChunkManager не экспонирует _terrainAtlas, поэтому
-    // загружаем самостоятельно или используем белую текстуру
-    _terrainAtlas = ax::Director::getInstance()->getTextureCache()->addImage("textures/terrain_atlas.png");
-    if (!_terrainAtlas)
-    {
-        // Fallback: создаём 1x1 белую текстуру для tint-only рендера
-        auto* image           = new ax::Image();
-        unsigned char white[] = {255, 255, 255, 255};
-        image->initWithRawData(white, sizeof(white), 1, 1, 8);
-        _terrainAtlas = ax::Director::getInstance()->getTextureCache()->addImage(image, "white_fallback");
-        image->release();
-    }
-
-
-
     // ============================================================================
     //  ЕДИНОВРЕМЕННАЯ ИНИЦИАЛИЗАЦИЯ РЕНДЕРЕРОВ (Оптимизация производительности)
     //  Вместо пересоздания MeshRenderer при каждом изменении хита, создаём их
     //  один раз в init(). Это снижает нагрузку на граф сцены и менеджер памяти.
     // ============================================================================
-    auto createCachedMaterial = [this]() -> ax::Material* {
+    auto createCachedMaterial = [this]() -> ax::MeshMaterial* {
         auto* mat = ax::MeshMaterial::createBuiltInMaterial(ax::MeshMaterial::MaterialType::UNLIT, false);
         if (mat)
         {
             ax::BlendFunc blend{};
             blend.src = ax::backend::BlendFactor::SRC_ALPHA;
             blend.dst = ax::backend::BlendFactor::ONE_MINUS_SRC_ALPHA;
+            mat->getStateBlock().setBlend(true);
             mat->getStateBlock().setBlendFunc(blend);
             mat->getStateBlock().setDepthWrite(false);  // Не ломаем Z-буфер
             mat->getStateBlock().setDepthTest(true);
@@ -54,7 +39,7 @@ bool VoxelTargetVisuals::init(ax::Node* owner, ChunkManager* mgr)
 
     _highlightMaterial = createCachedMaterial();
     _previewMaterial   = createCachedMaterial();
-    _breakMaterial     = createCachedMaterial();
+    _terrainAtlas = mgr->getTerrainAtlas();
 
     auto setupCachedRenderer = [&](DynamicMeshRenderer*& renderer) {
         auto* dynRenderer = new (std::nothrow) DynamicMeshRenderer();
@@ -74,8 +59,7 @@ bool VoxelTargetVisuals::init(ax::Node* owner, ChunkManager* mgr)
 
     setupCachedRenderer(_faceHighlightRenderer);
     setupCachedRenderer(_placePreviewRenderer);
-    setupCachedRenderer(_breakProgressRenderer);
-    _renderersInitialized = true;
+
 
     // ============================================================================
     //  Шейдер прицела по реальной грани (custom/highlight_*).
@@ -89,12 +73,18 @@ bool VoxelTargetVisuals::init(ax::Node* owner, ChunkManager* mgr)
                 "custom/highlight_vs", "custom/highlight_fs", ax::backend::VertexLayoutType::Unspec))
         {
             _highlightPS = new ax::backend::ProgramState(program);
-            _breakPS     = new ax::backend::ProgramState(program);
+            if (auto* previewProgram = ax::ProgramManager::getInstance()->loadProgram(
+                    "custom/highlight_vs", "custom/preview_fs", ax::backend::VertexLayoutType::Unspec))
+                _previewPS = new ax::backend::ProgramState(previewProgram);
             const ax::Vec3 zero = ax::Vec3::ZERO;
-            for (auto* ps : {_highlightPS, _breakPS})
+            for (auto* ps : {_highlightPS, _previewPS})
             {
+                if (!ps)
+                    continue;
                 if (auto loc = ps->getUniformLocation("u_chunkOrigin"))
                     ps->setUniform(loc, &zero, sizeof(ax::Vec3));
+                if (ps == _previewPS && _terrainAtlas)
+                    ps->setTexture(ps->getUniformLocation("u_tex0"), 0, _terrainAtlas->getBackendTexture());
             }
         }
         else
@@ -108,7 +98,10 @@ bool VoxelTargetVisuals::init(ax::Node* owner, ChunkManager* mgr)
 
 void VoxelTargetVisuals::tick(float dt)
 {
-    _animTime += dt;
+    // Время берём из GameScene, чтобы прицел двигался синхронно с террейном.
+    _terrainAtlas = _mgr->getTerrainAtlas();
+    if (_previewPS && _terrainAtlas)
+        _previewPS->setTexture(_previewPS->getUniformLocation("u_tex0"), 0, _terrainAtlas->getBackendTexture());
     tickShaderUniforms();
 }
 
@@ -218,6 +211,7 @@ void VoxelTargetVisuals::spawnDustParticle(const VoxelHit& hit)
         ax::BlendFunc blend{};
         blend.src = ax::backend::BlendFactor::SRC_ALPHA;
         blend.dst = ax::backend::BlendFactor::ONE_MINUS_SRC_ALPHA;
+        mat->getStateBlock().setBlend(true);
         mat->getStateBlock().setBlendFunc(blend);
         rend->setMaterial(mat);
     }
@@ -277,6 +271,7 @@ void VoxelTargetVisuals::spawnBreakFragments(const VoxelHit& hit)
             ax::BlendFunc blend{};
             blend.src = ax::backend::BlendFactor::SRC_ALPHA;
             blend.dst = ax::backend::BlendFactor::ONE_MINUS_SRC_ALPHA;
+            mat->getStateBlock().setBlend(true);
             mat->getStateBlock().setBlendFunc(blend);
             mat->getStateBlock().setDepthWrite(false);
             rend->setMaterial(mat);
@@ -386,7 +381,7 @@ void VoxelTargetVisuals::tickShaderUniforms()
             ps->setUniform(loc, &color, sizeof(ax::Color4F));
     };
     tick(_highlightPS, _faceColor);
-    tick(_breakPS, _breakColor);
+    tick(_previewPS, _previewColor);
 }
 
 // ============================================================================
@@ -438,7 +433,7 @@ ax::Mesh* VoxelTargetVisuals::createFaceHighlightMesh(const VoxelHit& hit)
         return nullptr;
 
     // Воронои-путь: точный полигон видимой грани (+0.004 по нормали против z-fighting)
-    if (auto* mesh = createVoronoiFaceMesh(hit, 0.004f, 1.0f))
+    if (auto* mesh = createVoronoiFaceMesh(hit, 0.0f, 1.0f))
     {
         _faceMeshIsVoronoi = true;
         return mesh;
@@ -515,119 +510,70 @@ ax::Mesh* VoxelTargetVisuals::createFaceHighlightMesh(const VoxelHit& hit)
 
 ax::Mesh* VoxelTargetVisuals::createPlacePreviewMesh(const VoxelHit& hit)
 {
-    Vec3 offset(static_cast<float>(hit.adjX()), static_cast<float>(hit.adjY()), static_cast<float>(hit.adjZ()));
-
-    std::vector<ChunkVertex> verts;
-    ax::IndexArray inds;
-
-    auto addFace = [&](const ChunkVertex& v0, const ChunkVertex& v1, const ChunkVertex& v2, const ChunkVertex& v3) {
-        uint16_t baseIdx = static_cast<uint16_t>(verts.size());
-        verts.insert(verts.end(), {v0, v1, v2, v3});
-        inds.emplace_back<uint16_t>(baseIdx + 0);
-        inds.emplace_back<uint16_t>(baseIdx + 1);
-        inds.emplace_back<uint16_t>(baseIdx + 2);
-        inds.emplace_back<uint16_t>(baseIdx + 0);
-        inds.emplace_back<uint16_t>(baseIdx + 2);
-        inds.emplace_back<uint16_t>(baseIdx + 3);
+    const int bx = hit.adjX(), by = hit.adjY(), bz = hit.adjZ();
+    // Строим грани в виртуальном мире, где выбранный блок уже установлен.
+    const ChunkKey chunk = ChunkManager::worldToChunk(Vec3{bx + 0.5f, by + 0.5f, bz + 0.5f});
+    auto blockAt = [this, bx, by, bz, chunk](int x, int y, int z) -> BlockId {
+        if (x == bx && y == by && z == bz)
+            return _previewBlock;
+        const Vec3 p{x + 0.5f, y + 0.5f, z + 0.5f};
+        const ChunkKey k = ChunkManager::worldToChunk(p);
+        if (k.y != chunk.y || (k.x != chunk.x && k.z != chunk.z))
+            return BLOCK_AIR;
+        return _mgr->getBlockAtWorldPos(p);
     };
-
-    int face            = hit.normal.y > 0.5f    ? 2
-                          : hit.normal.y < -0.5f ? 3
-                          : hit.normal.x > 0.5f  ? 0
-                          : hit.normal.x < -0.5f ? 1
-                          : hit.normal.z > 0.5f  ? 4
-                                                 : 5;
-    auto [u, v, u2, v2] = calculateTileUV(getBlockTileIndex(hit.blockId, face));
-
-    float x0 = offset.x, x1 = offset.x + 1.0f;
-    float y0 = offset.y, y1 = offset.y + 1.0f;
-    float z0 = offset.z, z1 = offset.z + 1.0f;
-
-    addFace({x1, y0, z0, u, v}, {x1, y1, z0, u, v2}, {x1, y1, z1, u2, v2}, {x1, y0, z1, u2, v});
-    addFace({x0, y0, z1, u2, v}, {x0, y1, z1, u2, v2}, {x0, y1, z0, u, v2}, {x0, y0, z0, u, v});
-    addFace({x0, y1, z1, u, v2}, {x1, y1, z1, u2, v2}, {x1, y1, z0, u2, v}, {x0, y1, z0, u, v});
-    addFace({x0, y0, z0, u, v2}, {x1, y0, z0, u2, v2}, {x1, y0, z1, u2, v}, {x0, y0, z1, u, v});
-    addFace({x0, y0, z1, u, v}, {x1, y0, z1, u2, v}, {x1, y1, z1, u2, v2}, {x0, y1, z1, u, v2});
-    addFace({x1, y0, z0, u2, v}, {x0, y0, z0, u, v}, {x0, y1, z0, u, v2}, {x1, y1, z0, u2, v2});
-
-    return createMesh(verts, inds, _terrainAtlas);
-}
-
-// ============================================================================
-//  Меш-билдинг: прогресс разрушения (заполняющаяся грань)
-// ============================================================================
-
-ax::Mesh* VoxelTargetVisuals::createBreakProgressMesh(const VoxelHit& hit, float progress)
-{
-    if (progress <= 0.0f)
-        return nullptr;
-
-    // Воронои-путь: реальная грань, сжатая к центроиду пропорционально прогрессу
-    // (+0.006 по нормали — выше подсветки, чтобы не слипаться с ней)
-    if (auto* mesh = createVoronoiFaceMesh(hit, 0.006f, progress))
+    static constexpr int dirs[6][3] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+    if (_mgr->isVoronoiTerrain() && _previewPS)
     {
-        _breakMeshIsVoronoi = true;
-        return mesh;
+        std::vector<voronoi::Vertex> verts;
+        ax::IndexArray indices(ax::backend::IndexFormat::U_INT);
+        for (int face = 0; face < 6; ++face)
+        {
+            const auto& d = dirs[face];
+            const BlockId neighbor = blockAt(bx + d[0], by + d[1], bz + d[2]);
+            if (neighbor != BLOCK_AIR && neighbor != BLOCK_WATER)
+                continue;
+            const size_t first = verts.size();
+            if (!voronoi::buildBlockFace(_mgr->getBiomeConfig(), blockAt, bx, by, bz,
+                                         d[0], d[1], d[2], 0.0f, 1.0f, verts, indices))
+                continue;
+            const auto uv = calculateTileUV(getBlockTileIndex(_previewBlock, face));
+            for (size_t i = first; i < verts.size(); ++i)
+            {
+                auto& v = verts[i];
+                v.u = uv[0] + v.u * (uv[2] - uv[0]);
+                v.v = uv[1] + v.v * (uv[3] - uv[1]);
+                v.tile = static_cast<float>(getBlockTileIndex(_previewBlock, face));
+            }
+        }
+        return verts.empty() ? nullptr : voronoi::createMesh(verts, indices, _terrainAtlas);
     }
-    _breakMeshIsVoronoi = false;
 
-    Vec3 center(static_cast<float>(hit.bx) + 0.5f + hit.normal.x * 0.003f,
-                static_cast<float>(hit.by) + 0.5f + hit.normal.y * 0.003f,
-                static_cast<float>(hit.bz) + 0.5f + hit.normal.z * 0.003f);
-
-    float s = progress;
-
+    // Ортогональный режим использует сеточные грани и тайл каждой стороны.
     std::vector<ChunkVertex> verts;
-    ax::IndexArray inds;
-
-    int face            = hit.normal.y > 0.5f    ? 2
-                          : hit.normal.y < -0.5f ? 3
-                          : hit.normal.x > 0.5f  ? 0
-                          : hit.normal.x < -0.5f ? 1
-                          : hit.normal.z > 0.5f  ? 4
-                                                 : 5;
-    auto [u, v, u2, v2] = calculateTileUV(getBlockTileIndex(hit.blockId, face));
-
-    Vec3 right, up;
-    if (std::abs(hit.normal.x) > 0.5f)
+    ax::IndexArray indices;
+    static constexpr int corners[6][4][3] = {
+        {{1,0,0},{1,1,0},{1,1,1},{1,0,1}}, {{0,0,1},{0,1,1},{0,1,0},{0,0,0}},
+        {{0,1,1},{1,1,1},{1,1,0},{0,1,0}}, {{0,0,0},{1,0,0},{1,0,1},{0,0,1}},
+        {{0,0,1},{1,0,1},{1,1,1},{0,1,1}}, {{1,0,0},{0,0,0},{0,1,0},{1,1,0}}};
+    for (int face = 0; face < 6; ++face)
     {
-        right = Vec3(0, 0, 1);
-        up    = Vec3(0, 1, 0);
+        const auto& d = dirs[face];
+        const BlockId neighbor = blockAt(bx + d[0], by + d[1], bz + d[2]);
+        if (neighbor != BLOCK_AIR && neighbor != BLOCK_WATER)
+            continue;
+        const auto uv = calculateTileUV(getBlockTileIndex(_previewBlock, face));
+        const auto base = static_cast<uint16_t>(verts.size());
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto& c = corners[face][i];
+            verts.push_back({bx + float(c[0]), by + float(c[1]), bz + float(c[2]),
+                             i < 2 ? uv[0] : uv[2], (i == 0 || i == 3) ? uv[1] : uv[3]});
+        }
+        for (int i : {0, 1, 2, 0, 2, 3})
+            indices.emplace_back<uint16_t>(base + i);
     }
-    else if (std::abs(hit.normal.y) > 0.5f)
-    {
-        right = Vec3(1, 0, 0);
-        up    = Vec3(0, 0, 1);
-    }
-    else
-    {
-        right = Vec3(1, 0, 0);
-        up    = Vec3(0, 1, 0);
-    }
-
-    Vec3 p0 = center - right * (0.5f * s) - up * (0.5f * s);
-    Vec3 p1 = center + right * (0.5f * s) - up * (0.5f * s);
-    Vec3 p2 = center + right * (0.5f * s) + up * (0.5f * s);
-    Vec3 p3 = center - right * (0.5f * s) + up * (0.5f * s);
-
-    p0 += hit.normal * 0.001f;
-    p1 += hit.normal * 0.001f;
-    p2 += hit.normal * 0.001f;
-    p3 += hit.normal * 0.001f;
-
-    verts.push_back({p0.x, p0.y, p0.z, u, v});
-    verts.push_back({p1.x, p1.y, p1.z, u2, v});
-    verts.push_back({p2.x, p2.y, p2.z, u2, v2});
-    verts.push_back({p3.x, p3.y, p3.z, u, v2});
-
-    inds.emplace_back<uint16_t>(0);
-    inds.emplace_back<uint16_t>(1);
-    inds.emplace_back<uint16_t>(2);
-    inds.emplace_back<uint16_t>(0);
-    inds.emplace_back<uint16_t>(2);
-    inds.emplace_back<uint16_t>(3);
-
-    return createMesh(verts, inds, _terrainAtlas);
+    return verts.empty() ? nullptr : createMesh(verts, indices, _terrainAtlas);
 }
 
 // ============================================================================
@@ -684,13 +630,29 @@ void VoxelTargetVisuals::updatePlacePreview(const VoxelHit& hit)
         return;
     }
 
+    const bool same = !_previewDirty && _lastPreviewBlock == _previewBlock &&
+                      _lastPreviewHit.bx == hit.bx && _lastPreviewHit.by == hit.by &&
+                      _lastPreviewHit.bz == hit.bz && _lastPreviewHit.normal == hit.normal;
+    if (same)
+    {
+        _placePreviewRenderer->setVisible(true);
+        return;
+    }
     if (auto* mesh = createPlacePreviewMesh(hit))
     {
         _placePreviewRenderer->clearMeshes();  // Безопасная очистка
         _placePreviewRenderer->addMesh(mesh);
         if (_previewMaterial)
+        {
+            _previewMaterial->setTexture(_terrainAtlas, ax::NTextureData::Usage::Diffuse);
             _placePreviewRenderer->setMaterial(_previewMaterial);
+        }
+        if (_previewPS && _mgr->isVoronoiTerrain())
+            _placePreviewRenderer->setProgramState(_previewPS);
         _placePreviewRenderer->setVisible(true);
+        _lastPreviewHit = hit;
+        _lastPreviewBlock = _previewBlock;
+        _previewDirty = false;
 
         _placePreviewRenderer->setColor(ax::Color3B(static_cast<uint8_t>(_previewColor.r * 255),
                                                     static_cast<uint8_t>(_previewColor.g * 255),
@@ -701,37 +663,6 @@ void VoxelTargetVisuals::updatePlacePreview(const VoxelHit& hit)
     {
         // Если меш не создан (например, hit стал валидным, но геометрия нулевая), скрываем ноду
         _placePreviewRenderer->setVisible(false);
-    }
-}
-
-void VoxelTargetVisuals::updateBreakProgress(const VoxelHit& hit)
-{
-    // Если прогресс сброшен или равен нулю, скрываем индикатор и выходим
-    if (_breakProgress <= 0.0f)
-    {
-        _breakProgressRenderer->setVisible(false);
-        return;
-    }
-
-    if (auto* mesh = createBreakProgressMesh(hit, _breakProgress))
-    {
-        _breakProgressRenderer->clearMeshes();  // Безопасная очистка
-        _breakProgressRenderer->addMesh(mesh);
-        if (_breakMaterial)
-            _breakProgressRenderer->setMaterial(_breakMaterial);
-        // Воронои-меш прогресса — тем же шейдером прицела (синхронная анимация)
-        if (_breakPS && _breakMeshIsVoronoi)
-            _breakProgressRenderer->setProgramState(_breakPS);
-        _breakProgressRenderer->setVisible(true);
-
-        _breakProgressRenderer->setColor(ax::Color3B(static_cast<uint8_t>(_breakColor.r * 255),
-                                                     static_cast<uint8_t>(_breakColor.g * 255),
-                                                     static_cast<uint8_t>(_breakColor.b * 255)));
-        _breakProgressRenderer->setOpacity(static_cast<uint8_t>(_breakColor.a * 255));
-    }
-    else
-    {
-        _breakProgressRenderer->setVisible(false);
     }
 }
 
@@ -750,21 +681,15 @@ void VoxelTargetVisuals::hideFaceHighlight()
 
 void VoxelTargetVisuals::hidePlacePreview()
 {
+    _previewDirty = true;
     if (_placePreviewRenderer)
         _placePreviewRenderer->setVisible(false);
-}
-
-void VoxelTargetVisuals::hideBreakProgress()
-{
-    if (_breakProgressRenderer)
-        _breakProgressRenderer->setVisible(false);
 }
 
 void VoxelTargetVisuals::hideAll()
 {
     hideFaceHighlight();
     hidePlacePreview();
-    hideBreakProgress();
 }
 
 // ============================================================================
@@ -777,8 +702,7 @@ VoxelTargetVisuals::~VoxelTargetVisuals()
     // Кэшированные материалы требуют явного release() при уничтожении ноды.
     AX_SAFE_RELEASE_NULL(_highlightMaterial);
     AX_SAFE_RELEASE_NULL(_previewMaterial);
-    AX_SAFE_RELEASE_NULL(_breakMaterial);
     // ProgramState шейдера прицела — тоже retain'ились в init()
     AX_SAFE_RELEASE_NULL(_highlightPS);
-    AX_SAFE_RELEASE_NULL(_breakPS);
+    AX_SAFE_RELEASE_NULL(_previewPS);
 }

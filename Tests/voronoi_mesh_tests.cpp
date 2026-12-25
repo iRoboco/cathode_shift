@@ -48,3 +48,24 @@ TEST_CASE("Вороной: повторяемость геометрии и уп
     for (size_t i = 0; i < ia.size(); ++i)
         CHECK(ia.at<uint32_t>(i) == ib.at<uint32_t>(i));
 }
+
+TEST_CASE("Вороной: геометрия грани прицела сохраняет мировые координаты для анимации")
+{
+    biome::BiomeConfig biomes;
+    biomes.enabled = false;
+    biomes.forced = biome::BiomeType::Voronoi;
+    auto world = [](int x, int y, int z) -> BlockId {
+        return x == -3 && y == 10 && z == 4 ? BLOCK_STONE : BLOCK_AIR;
+    };
+    std::vector<voronoi::Vertex> a, b;
+    ax::IndexArray ia(ax::backend::IndexFormat::U_INT), ib(ax::backend::IndexFormat::U_INT);
+    REQUIRE(voronoi::buildBlockFace(biomes, world, -3, 10, 4, 0, 1, 0, 0.0f, 1.0f, a, ia));
+    REQUIRE(voronoi::buildBlockFace(biomes, world, -3, 10, 4, 0, 1, 0, 0.0f, 1.0f, b, ib));
+    REQUIRE(a.size() == b.size());
+    CHECK(a.size() >= 3);
+    std::vector<float> pa, pb;
+    voronoi::packVertices(a, pa);
+    voronoi::packVertices(b, pb);
+    CHECK(pa == pb);
+    CHECK(ia.size() == ib.size());
+}

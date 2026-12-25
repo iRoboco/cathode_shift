@@ -135,13 +135,12 @@ public:
     void setInteractionMode(BlockInteractionMode mode);
     BlockInteractionMode getInteractionMode() const noexcept { return _mode; }
 
-    // === Прогресс разрушения [0..1] ===
-    void setBreakProgress(float t) noexcept { if (_visuals) _visuals->setBreakProgress(t); }
+    void setAnimationTime(float time) { if (_visuals) _visuals->setAnimationTime(time); }
+    void setPreviewBlock(BlockId id) { if (_visuals) _visuals->setPreviewBlock(id); }
 
     // === Цвета подсветки ===
     void setFaceHighlightColor(const ax::Color4F& c) noexcept { if (_visuals) _visuals->setFaceColor(c); }
     void setPlacePreviewColor(const ax::Color4F& c) noexcept { if (_visuals) _visuals->setPreviewColor(c); }
-    void setBreakProgressColor(const ax::Color4F& c) noexcept { if (_visuals) _visuals->setBreakColor(c); }
 
     // Управление видимостью превью блока
     void setPlacePreviewVisible(bool visible) noexcept { if (_visuals) _visuals->setPreviewVisible(visible); }

@@ -55,11 +55,7 @@ void VoxelRaycasterNode::setInteractionMode(BlockInteractionMode mode)
 
     if (_mode != BlockInteractionMode::PlaceIntent)
         _visuals->hidePlacePreview();
-    if (_mode != BlockInteractionMode::BreakHold)
-    {
-        _visuals->hideBreakProgress();
-        _visuals->setBreakProgress(0.0f);  // Явный сброс прогресса при смене режима
-    }
+
 }
 
 // ============================================================================
@@ -104,17 +100,14 @@ void VoxelRaycasterNode::update(float dt)
     {
     case BlockInteractionMode::Look:
         _visuals->hidePlacePreview();
-        _visuals->hideBreakProgress();
         break;
 
     case BlockInteractionMode::PlaceIntent:
         _visuals->updatePlacePreview(hit);
-        _visuals->hideBreakProgress();
         break;
 
     case BlockInteractionMode::BreakHold:
         _visuals->hidePlacePreview();
-        _visuals->updateBreakProgress(hit);
         // Спавн пыли при удержании
         _visuals->updateDust(dt, hit);
         break;
@@ -149,11 +142,11 @@ bool VoxelRaycasterNode::breakBlock()
     });
     if (ok)
     {
+        _visuals->invalidateHighlight();
         // Для частиц достаточно сохранённого hit с типом удалённого блока.
         _visuals->spawnBreakFragments(h);
         AXLOG("[VoxelRaycaster] breakBlock at (%d, %d, %d) id=%u — OK", h.bx, h.by, h.bz,
               static_cast<unsigned>(h.blockId));
-        _visuals->setBreakProgress(0.0f);
     }
     return ok;
 }
@@ -175,6 +168,8 @@ bool VoxelRaycasterNode::placeBlock(BlockId id)
     const bool ok = BlockInteractor::placeBlock(blockTarget(h), id, player, [this](int x, int y, int z, BlockId value) {
         return writeBlock(_mgr, x, y, z, value);
     });
+    if (ok)
+        _visuals->invalidateHighlight();
     if (ok)
         AXLOG("[VoxelRaycaster] placeBlock id=%u at adjacent (%d, %d, %d) — OK", static_cast<unsigned>(id),
               h.adjX(), h.adjY(), h.adjZ());

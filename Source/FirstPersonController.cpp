@@ -428,10 +428,10 @@ void FirstPersonController::setupEventListeners()
             {
                 _raycaster->setInteractionMode(BlockInteractionMode::BreakHold);
                 _breakAccum = 0.0f;
-                _raycaster->setBreakProgress(0.0f);
             }
             else if (e->getMouseButton() == ax::EventMouse::MouseButton::BUTTON_RIGHT)
             {
+                _raycaster->setPreviewBlock(_selectedBlockId);
                 _raycaster->setInteractionMode(BlockInteractionMode::PlaceIntent);
             }
         }
@@ -446,7 +446,6 @@ void FirstPersonController::setupEventListeners()
             {
                 _raycaster->setInteractionMode(BlockInteractionMode::Look);
                 _breakAccum = 0.0f;
-                _raycaster->setBreakProgress(0.0f);
             }
         }
         else if (e->getMouseButton() == ax::EventMouse::MouseButton::BUTTON_RIGHT)
@@ -617,18 +616,15 @@ void FirstPersonController::processBlockInteraction(float dt)
     if (!_raycaster->hasHit())
     {
         _breakAccum = 0.0f;
-        _raycaster->setBreakProgress(0.0f);
         return;
     }
 
     _breakAccum += dt;
     float progress = std::min(_breakAccum / BREAK_TIME, 1.0f);
-    _raycaster->setBreakProgress(progress);
 
     if (progress >= 1.0f)
     {
         _raycaster->breakBlock();
         _breakAccum = 0.0f;
-        _raycaster->setBreakProgress(0.0f);
     }
 }

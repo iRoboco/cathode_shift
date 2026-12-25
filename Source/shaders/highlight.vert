@@ -109,4 +109,6 @@ void main(void) {
 
     v_texCoord  = vec2(a_texCoord.x, 1.0 - a_texCoord.y);
     gl_Position = u_MVPMatrix * vec4(localPos, 1.0);
+    // Смещение глубины после анимации сохраняет мировой ключ узла желе.
+    gl_Position.z -= 0.00002 * gl_Position.w;
 }

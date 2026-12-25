@@ -13,19 +13,17 @@ public:
     void tick(float dt);
     void updateFaceHighlight(const VoxelHit& hit);
     void updatePlacePreview(const VoxelHit& hit);
-    void updateBreakProgress(const VoxelHit& hit);
     void hideFaceHighlight();
     void hidePlacePreview();
-    void hideBreakProgress();
     void hideAll();
     void updateParticles(float dt);
     void updateDust(float dt, const VoxelHit& hit);
     void spawnBreakFragments(const VoxelHit& hit);
-    void invalidateHighlight() { _faceHighlightDirty = true; }
-    void setBreakProgress(float t) { _breakProgress = std::clamp(t, 0.0f, 1.0f); }
+    void invalidateHighlight() { _faceHighlightDirty = true; _previewDirty = true; }
+    void setAnimationTime(float time) { _animTime = time; }
+    void setPreviewBlock(BlockId id) { if (_previewBlock != id) { _previewBlock = id; _previewDirty = true; } }
     void setFaceColor(const ax::Color4F& c) { _faceColor = c; }
     void setPreviewColor(const ax::Color4F& c) { _previewColor = c; }
-    void setBreakColor(const ax::Color4F& c) { _breakColor = c; }
     void setPreviewVisible(bool visible) { _placePreviewVisible = visible; }
     bool isPreviewVisible() const { return _placePreviewVisible; }
 
@@ -34,16 +32,14 @@ private:
     ax::Mesh* createVoronoiFaceMesh(const VoxelHit& hit, float pushOut, float insetScale);
     ax::Mesh* createFaceHighlightMesh(const VoxelHit& hit);
     ax::Mesh* createPlacePreviewMesh(const VoxelHit& hit);
-    ax::Mesh* createBreakProgressMesh(const VoxelHit& hit, float progress);
     ax::Node* _owner = nullptr;
     ChunkManager* _mgr = nullptr;
-    float _breakProgress = 0.0f;
+    BlockId _previewBlock = BLOCK_STONE;
 
     // Материалы кэшируются отдельно. Применяются только после addMesh(),
     // так как setMaterial() в Axmol работает только с существующими мешами в _meshes.
-    ax::Material* _highlightMaterial = nullptr;
-    ax::Material* _previewMaterial   = nullptr;
-    ax::Material* _breakMaterial     = nullptr;
+    ax::MeshMaterial* _highlightMaterial = nullptr;
+    ax::MeshMaterial* _previewMaterial   = nullptr;
 
     // ============================================================================
     //  Вспомогательный класс для динамических мешей.
@@ -67,23 +63,25 @@ private:
     // Заменяем тип указателей на наш наследник
     DynamicMeshRenderer* _faceHighlightRenderer = nullptr;
     DynamicMeshRenderer* _placePreviewRenderer  = nullptr;
-    DynamicMeshRenderer* _breakProgressRenderer = nullptr;
 
     // Кэш последнего хита для предотвращения пересоздания мешей каждый кадр
     VoxelHit _lastFaceHighlightHit{};
     bool _faceHighlightDirty = true;
+    VoxelHit _lastPreviewHit{};
+    BlockId _lastPreviewBlock = BLOCK_AIR;
+    bool _previewDirty = true;
 
     // ============================================================================
     //  Прицел по реальной грани (воронои/желе террейн)
     //
-    //  Когда включён voronoiTerrain, геометрия подсветки и прогресса разрушения
+    //  Когда включён voronoiTerrain, геометрия подсветки и превью
     //  строится voronoi::buildBlockFace() — точная ячейка Вороного + желейное
     //  смещение. Анимация (дрожание желе, покачивание травы) повторяется шейдером
     //  custom/highlight_* синхронно с террейном: _animTime тикает тем же dt,
     //  что часы GameScene. Если программа не собрана — откат на сеточный квад.
     // ============================================================================
     ax::backend::ProgramState* _highlightPS = nullptr;  ///< retain'ится, общий для highlight
-    ax::backend::ProgramState* _breakPS     = nullptr;  ///< retain'ится, для прогресса
+    ax::backend::ProgramState* _previewPS = nullptr;
     float _animTime = 0.0f;                             ///< часы анимации шейдера прицела
     bool _faceMeshIsVoronoi  = false;                   ///< последний highlight-меш — воронои?
     bool _breakMeshIsVoronoi = false;                   ///< последний progress-меш — воронои?
@@ -98,7 +96,6 @@ private:
     // Цвета
     ax::Color4F _faceColor{1.0f, 1.0f, 1.0f, 0.25f};
     ax::Color4F _previewColor{0.2f, 0.9f, 0.2f, 0.2f};
-    ax::Color4F _breakColor{1.0f, 0.3f, 0.1f, 0.5f};
 
     ax::Texture2D* _terrainAtlas = nullptr;
 

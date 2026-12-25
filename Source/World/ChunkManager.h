@@ -253,6 +253,8 @@ public:
      * @note Используется рейкастером: при true прицел строится по реальной
      *       ячейке Вороного (voronoi::buildBlockFace), при false — по сетке.
      */
+    ax::Texture2D* getTerrainAtlas() const { return _terrainAtlas; }
+
     bool isVoronoiTerrain() const { return _cfg.world.voronoiTerrain; }
 
     /**

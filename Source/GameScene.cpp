@@ -203,7 +203,7 @@ bool GameScene::init()
     // Настройка визуала подсветки
     _raycaster->setCameraMask(static_cast<unsigned short>(CameraFlag::USER1));
     _raycaster->setFaceHighlightColor({1.0f, 1.0f, 1.0f, 0.25f});  // Подсветка грани
-    _raycaster->setPlacePreviewColor({0.2f, 0.9f, 0.2f, 0.2f});    // Выбор места кубика
+    _raycaster->setPlacePreviewColor({1.0f, 1.0f, 1.0f, 0.35f});    // Выбор места кубика
     _raycaster->setPlacePreviewVisible(true);
 
     // Передаем ссылку на капсулу игрока в рейкастер
@@ -322,6 +322,8 @@ void GameScene::update(float dt)
 
     // === Анимация воды и детектирование погружения ===
     _animTime += dt;
+    if (_raycaster)
+        _raycaster->setAnimationTime(_animTime);
 
     // Определяем, погружена ли камера в воду по позиции глаз игрока.
     // Глаза располагаются на высоте 0.85 × высота капсулы (1.8) = ~1.53 над подошвой.
