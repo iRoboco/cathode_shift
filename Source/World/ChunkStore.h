@@ -57,6 +57,9 @@ public:
     using Entries = std::unordered_map<ChunkKey, ChunkEntry, ChunkKey::Hash>;
     Entries& entries() noexcept { return _entries; }
     const Entries& entries() const noexcept { return _entries; }
+    const ChunkEntry* findActive(const ChunkKey& key) const noexcept;
+    void markNeighborsDirty(const ChunkKey& key);
+    void markBoundaryNeighborsDirty(const ChunkKey& key, int x, int y, int z);
     void clear();
     void applyEdits(ChunkData& data) const;
     void recordEdit(const ChunkKey& key, int x, int y, int z, BlockId before, BlockId after);

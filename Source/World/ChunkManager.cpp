@@ -342,14 +342,7 @@ void ChunkManager::collectChunksToUnload(const ChunkKey& playerChunk)
         if (chunk_streaming::shouldUnload(key, playerChunk, _cfg.streaming.renderDistance, _cfg.streaming.unloadMargin))
         {
             entry.status = ChunkStatus::QueuedForUnload;
-            const ChunkKey neighbors[] = {{key.x - 1, key.y, key.z}, {key.x + 1, key.y, key.z},
-                                          {key.x, key.y, key.z - 1}, {key.x, key.y, key.z + 1}};
-            for (const auto& nk : neighbors)
-            {
-                auto nit = _store.entries().find(nk);
-                if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active)
-                    nit->second.dirty = true;
-            }
+            _store.markNeighborsDirty(key);
             cancelMeshJob(entry);  // воркеру незачем собирать меш выгружаемого чанка
             _unloadQueue.push_back(key);
             ++it;
@@ -362,10 +355,8 @@ void ChunkManager::collectChunksToUnload(const ChunkKey& playerChunk)
 // Активные соседи нужны для отсечения граней на стыках земли и воды.
 const ChunkData* ChunkManager::activeNeighbor(const ChunkKey& key, int dx, int dz) const
 {
-    auto it = _store.entries().find(ChunkKey{key.x + dx, key.y, key.z + dz});
-    if (it != _store.entries().end() && it->second.status == ChunkStatus::Active)
-        return it->second.chunkData.get();
-    return nullptr;
+    const auto* entry = _store.findActive(ChunkKey{key.x + dx, key.y, key.z + dz});
+    return entry ? entry->chunkData.get() : nullptr;
 }
 
 ax::Node* ChunkManager::buildChunkVisualNode(const ChunkKey& key, ChunkData& data)
@@ -508,16 +499,6 @@ void ChunkManager::processMeshResults(bool force)
     }
 }
 
-void ChunkManager::markNeighborsDirty(const ChunkKey& key)
-{
-    for (const auto& neighbor : chunk_streaming::horizontalNeighbors(key))
-    {
-        auto it = _store.entries().find(neighbor);
-        if (it != _store.entries().end() && it->second.status == ChunkStatus::Active)
-            it->second.dirty = true;
-    }
-}
-
 void ChunkManager::clearChunkVisuals(const ChunkKey& key, ChunkEntry& entry)
 {
     if (entry.visualNode && _onUnload)
@@ -597,7 +578,7 @@ void ChunkManager::processReadyChunks(bool force)
             it->second.dirty      = false;
             _genPendingSet.erase(key);
             ++processed;
-            markNeighborsDirty(key);
+            _store.markNeighborsDirty(key);
             continue;
         }
         if (_cfg.streaming.asyncMeshing)
@@ -610,7 +591,7 @@ void ChunkManager::processReadyChunks(bool force)
             _genPendingSet.erase(key);
             // Не вышло поставить (лимит в полёте) — dirty повторит попытку из processDirtyChunks().
             it->second.dirty = !scheduleMeshJob(key, it->second);
-            markNeighborsDirty(key);
+            _store.markNeighborsDirty(key);
             ++processed;
             continue;
         }
@@ -621,7 +602,7 @@ void ChunkManager::processReadyChunks(bool force)
         it->second.dirty      = false;
         _genPendingSet.erase(key);
         notifyChunkVisuals(key, it->second, true);
-        markNeighborsDirty(key);
+        _store.markNeighborsDirty(key);
         ++processed;
     }
 }
@@ -849,37 +830,7 @@ bool ChunkManager::setBlockAtWorldPos(const ax::Vec3& worldPos, BlockId id)
     entry.revision = ++_workSerial;
     entry.dirty = true;
 
-    // Помечаем соседние чанки dirty если блок на границе
-    const int lCoords[3]    = {lx, ly, lz};
-    const int chunkSizes[3] = {CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
-
-    const int kAxis[6] = {0, 0, 1, 1, 2, 2};
-    const int kDir[6]  = {1, -1, 1, -1, 1, -1};
-
-    for (int i = 0; i < 6; ++i)
-    {
-        int axis = kAxis[i];
-        int dir  = kDir[i];
-
-        bool onBoundary = (dir > 0) ? (lCoords[axis] == chunkSizes[axis] - 1) : (lCoords[axis] == 0);
-
-        if (!onBoundary)
-            continue;
-
-        ChunkKey neighborKey = key;
-        if (axis == 0)
-            neighborKey.x += dir;
-        else if (axis == 1)
-            neighborKey.y += dir;
-        else
-            neighborKey.z += dir;
-
-        auto nit = _store.entries().find(neighborKey);
-        if (nit != _store.entries().end() && nit->second.status == ChunkStatus::Active)
-        {
-            nit->second.dirty = true;
-        }
-    }
+    _store.markBoundaryNeighborsDirty(key, lx, ly, lz);
 
     return true;
 }
