@@ -1,4 +1,5 @@
 #include "ChunkJobScheduler.h"
+#include "ChunkMeshPipeline.h"
 
 ChunkJobScheduler::~ChunkJobScheduler()
 {
@@ -20,4 +21,18 @@ void ChunkJobScheduler::stop(TaskQueue::StopMode mode)
         if (worker.joinable())
             worker.join();
     _workers.clear();
+}
+
+bool ChunkJobScheduler::submitMesh(const std::shared_ptr<MeshJob>& job, const ChunkKey& key, int priority)
+{
+    return _queue.pushMesh(job, key, priority);
+}
+
+void ChunkJobScheduler::cancelMesh(std::shared_ptr<MeshJob>& job)
+{
+    if (job)
+    {
+        job->cancelled.store(true, std::memory_order_relaxed);
+        job.reset();  // Поздний результат больше не совпадёт со ссылкой записи.
+    }
 }

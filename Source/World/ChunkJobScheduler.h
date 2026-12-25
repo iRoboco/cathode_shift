@@ -70,13 +70,14 @@ public:
          * @note Приоритет 2·dist − 1: при равной дальности сборка идёт РАНЬШЕ генерации — готовая
          *       геометрия рядом с игроком важнее нового чанка на том же расстоянии.
          */
-        void pushMesh(std::shared_ptr<MeshJob> job, const ChunkKey& k, int priority)
+        bool pushMesh(std::shared_ptr<MeshJob> job, const ChunkKey& k, int priority)
         {
             std::lock_guard<std::mutex> lk(mtx);
-            if (stop)
-                return;
+            if (stop || !job)
+                return false;
             queue.push({k, priority * 2 - 1, std::move(job)});
             cv.notify_one();
+            return true;
         }
 
         /**
@@ -134,6 +135,10 @@ public:
     ~ChunkJobScheduler();
     void start(int count, std::function<void()> workerLoop);
     void stop(TaskQueue::StopMode mode);
+    /// @brief Ставит готовый снимок меша в очередь. Вызывающий учитывает лимит задач в полёте.
+    bool submitMesh(const std::shared_ptr<MeshJob>& job, const ChunkKey& key, int priority);
+    /// @brief Отменяет задачу и сбрасывает ссылку владельца. Результат может прийти позже.
+    static void cancelMesh(std::shared_ptr<MeshJob>& job);
     TaskQueue& queue() noexcept { return _queue; }
 
 private:

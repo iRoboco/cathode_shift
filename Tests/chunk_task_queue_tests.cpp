@@ -1,5 +1,7 @@
 #include "doctest.h"
 #include "ChunkJobScheduler.h"
+#include "ChunkMeshPipeline.h"
+#include <atomic>
 #include <future>
 
 using TaskQueue = ChunkJobScheduler::TaskQueue;
@@ -73,4 +75,22 @@ TEST_CASE("Планировщик: завершение и повторный з
     scheduler.start(1, loop);
     scheduler.stop(TaskQueue::StopMode::Drain);
     CHECK(processed == 2);
+}
+
+TEST_CASE("Планировщик: приоритет, отмена и отказ остановленной очереди")
+{
+    ChunkJobScheduler scheduler;
+    auto job = std::make_shared<MeshJob>();
+    REQUIRE(scheduler.queue().push({1, 0, 0}, 2));
+    REQUIRE(scheduler.submitMesh(job, {2, 0, 0}, 2));
+    TaskQueue::Item item;
+    REQUIRE(scheduler.queue().pop(item));
+    CHECK(item.mesh == job);  // При равной дальности меш раньше генерации.
+    ChunkJobScheduler::cancelMesh(job);
+    CHECK_FALSE(job);
+    CHECK(item.mesh->cancelled.load());
+    REQUIRE(scheduler.queue().pop(item));
+    scheduler.stop(TaskQueue::StopMode::Cancel);
+    CHECK_FALSE(scheduler.submitMesh(item.mesh, {3, 0, 0}, 0));
+    CHECK_FALSE(scheduler.submitMesh(nullptr, {3, 0, 0}, 0));
 }

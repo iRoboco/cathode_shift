@@ -387,11 +387,7 @@ ax::Node* ChunkManager::buildWaterVisualNode(const ChunkKey& key, ChunkData& dat
 // =========================================================================
 void ChunkManager::cancelMeshJob(ChunkEntry& entry)
 {
-    if (entry.meshJob)
-    {
-        entry.meshJob->cancelled.store(true, std::memory_order_relaxed);
-        entry.meshJob.reset();  // результат (если придёт) не совпадёт с entry.meshJob → будет отброшен
-    }
+    ChunkJobScheduler::cancelMesh(entry.meshJob);
 }
 
 // Снимок зависимостей меша. Ревизии выдаются заново и при повторной загрузке чанка.
@@ -438,11 +434,12 @@ bool ChunkManager::scheduleMeshJob(const ChunkKey& key, ChunkEntry& entry)
     job->nbZ0 = snapshotNeighbor(0, -1);
     job->nbZ1 = snapshotNeighbor(0, 1);
 
-    entry.meshJob = job;
-    entry.dirty   = false;  // любая правка ПОСЛЕ снимка снова выставит флаг
-    ++_meshInFlight;
+    if (!_scheduler.submitMesh(job, key, chunk_streaming::distance(key, worldToChunk(_playerWorldPos))))
+        return false;  // Очередь остановлена, запись остаётся dirty для повторной попытки.
 
-    _scheduler.queue().pushMesh(std::move(job), key, chunk_streaming::distance(key, worldToChunk(_playerWorldPos)));
+    entry.meshJob = std::move(job);
+    entry.dirty   = false;  // Любая правка после снимка снова выставит флаг.
+    ++_meshInFlight;
     return true;
 }
 
