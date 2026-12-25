@@ -71,18 +71,34 @@ TEST_CASE("Хранилище: снимок меша независим и уч�
     store.entries()[right].status = ChunkStatus::QueuedForUnload;
 
     auto snapshot = store.snapshotMesh(key, center, 7);
-    REQUIRE(snapshot.self);
-    REQUIRE(snapshot.nbX0);
-    CHECK_FALSE(snapshot.nbX1);
+    REQUIRE(static_cast<bool>(snapshot.self));
+    REQUIRE(static_cast<bool>(snapshot.nbX0));
+    CHECK_FALSE(static_cast<bool>(snapshot.nbX1));
     CHECK(snapshot.stamp.neighbors[0] == 20);
     CHECK(snapshot.stamp.neighbors[1] == 0);
     CHECK(snapshot.stamp.matches(store.meshStamp(key, center, 7)));
+    CHECK(snapshot.self.get() == center.chunkData.get());
+    CHECK(snapshot.nbX0.get() == neighbor.chunkData.get());
+    auto second = store.snapshotMesh(key, center, 7);
+    CHECK(second.self.get() == snapshot.self.get());
+    CHECK(second.nbX0.get() == snapshot.nbX0.get());
 
-    center.chunkData->setBlock(1, 2, 3, BLOCK_AIR);
+    center.writableData().setBlock(1, 2, 3, BLOCK_AIR);
+    neighbor.writableData().setBlock(1, 2, 3, BLOCK_AIR);
+    CHECK(snapshot.self.get() != center.chunkData.get());
+    CHECK(snapshot.nbX0.get() != neighbor.chunkData.get());
+    CHECK(center.chunkData->getBlock(1, 2, 3) == BLOCK_AIR);
+    CHECK(neighbor.chunkData->getBlock(1, 2, 3) == BLOCK_AIR);
     neighbor.revision = 21;
     store.entries().erase(left);
     CHECK(snapshot.self->getBlock(1, 2, 3) == BLOCK_STONE);
     CHECK(snapshot.nbX0->getBlock(1, 2, 3) == BLOCK_DIRT);
+    CHECK(second.nbX0->getBlock(1, 2, 3) == BLOCK_DIRT);
     CHECK_FALSE(snapshot.stamp.matches(store.meshStamp(key, center, 7)));
     CHECK_FALSE(snapshot.stamp.matches(store.meshStamp(key, center, 8)));
+
+    // Новая версия не разделяется со старыми снимками и редактируется на месте.
+    auto* current = center.chunkData.get();
+    center.writableData().setBlock(2, 2, 3, BLOCK_DIRT);
+    CHECK(center.chunkData.get() == current);
 }

@@ -77,21 +77,27 @@ ChunkWorkStamp ChunkStore::meshStamp(const ChunkKey& key, const ChunkEntry& entr
     return stamp;
 }
 
-ChunkMeshSnapshot ChunkStore::snapshotMesh(const ChunkKey& key, const ChunkEntry& entry, uint64_t epoch) const
+ChunkMeshSnapshot ChunkStore::snapshotMesh(const ChunkKey& key, ChunkEntry& entry, uint64_t epoch)
 {
     ChunkMeshSnapshot snapshot;
     snapshot.stamp = meshStamp(key, entry, epoch);
     if (entry.chunkData)
-        snapshot.self = std::make_unique<ChunkData>(*entry.chunkData);
+    {
+        entry.meshVersionPublished = true;
+        snapshot.self = entry.chunkData;
+    }
 
-    auto copyNeighbor = [&](const ChunkKey& neighborKey) -> std::unique_ptr<ChunkData> {
-        const auto* neighbor = findActive(neighborKey);
-        return neighbor && neighbor->chunkData ? std::make_unique<ChunkData>(*neighbor->chunkData) : nullptr;
+    auto shareNeighbor = [&](const ChunkKey& neighborKey) -> std::shared_ptr<const ChunkData> {
+        auto it = _entries.find(neighborKey);
+        if (it == _entries.end() || it->second.status != ChunkStatus::Active || !it->second.chunkData)
+            return nullptr;
+        it->second.meshVersionPublished = true;
+        return it->second.chunkData;
     };
     const auto neighbors = chunk_streaming::horizontalNeighbors(key);
-    snapshot.nbX0 = copyNeighbor(neighbors[0]);
-    snapshot.nbX1 = copyNeighbor(neighbors[1]);
-    snapshot.nbZ0 = copyNeighbor(neighbors[2]);
-    snapshot.nbZ1 = copyNeighbor(neighbors[3]);
+    snapshot.nbX0 = shareNeighbor(neighbors[0]);
+    snapshot.nbX1 = shareNeighbor(neighbors[1]);
+    snapshot.nbZ0 = shareNeighbor(neighbors[2]);
+    snapshot.nbZ1 = shareNeighbor(neighbors[3]);
     return snapshot;
 }

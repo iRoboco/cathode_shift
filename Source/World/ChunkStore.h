@@ -33,7 +33,20 @@ struct ChunkEntry
     /// @brief Хранение данных чанка до выгрузки для:
     /// - Потокобезопасного запроса блоков (VoxelCollisionResolver)
     /// - Кросс-чанкового face culling при генерации соседей
-    std::unique_ptr<ChunkData> chunkData;
+    std::shared_ptr<ChunkData> chunkData;
+    bool meshVersionPublished = false;  ///< Версия передана воркерам и больше не изменяется.
+
+    /// @brief Отделяет данные перед записью, если версия передавалась фоновой задаче.
+    /// Вызывается только в главном потоке. Снимки предоставляют лишь const-доступ.
+    ChunkData& writableData()
+    {
+        if (meshVersionPublished)
+        {
+            chunkData = std::make_shared<ChunkData>(*chunkData);
+            meshVersionPublished = false;
+        }
+        return *chunkData;
+    }
 
     /// @brief Флаг необходимости перестроения меша
     ///< Устанавливается при загрузке соседей: грани на стыке могут стать невидимыми
@@ -50,11 +63,11 @@ struct ChunkEntry
 };
 
 
-/// @brief Независимые копии данных для фоновой сборки меша.
+/// @brief Неизменяемые версии данных для фоновой сборки меша.
 struct ChunkMeshSnapshot
 {
     ChunkWorkStamp stamp{};
-    std::unique_ptr<ChunkData> self, nbX0, nbX1, nbZ0, nbZ1;
+    std::shared_ptr<const ChunkData> self, nbX0, nbX1, nbZ0, nbZ1;
 };
 
 // Хранилище главного потока. Ноды и задачи освобождаются менеджером
@@ -70,8 +83,8 @@ public:
     void markBoundaryNeighborsDirty(const ChunkKey& key, int x, int y, int z);
     /// @brief Ревизии центра и активных соседей в порядке X-, X+, Z-, Z+.
     ChunkWorkStamp meshStamp(const ChunkKey& key, const ChunkEntry& entry, uint64_t epoch) const;
-    /// @brief Копирует данные в главном потоке. Снимок не зависит от дальнейшей выгрузки чанков.
-    ChunkMeshSnapshot snapshotMesh(const ChunkKey& key, const ChunkEntry& entry, uint64_t epoch) const;
+    /// @brief Разделяет версии данных в главном потоке. Снимок переживает выгрузку и правки чанков.
+    ChunkMeshSnapshot snapshotMesh(const ChunkKey& key, ChunkEntry& entry, uint64_t epoch);
     void clear();
     void applyEdits(ChunkData& data) const;
     void recordEdit(const ChunkKey& key, int x, int y, int z, BlockId before, BlockId after);

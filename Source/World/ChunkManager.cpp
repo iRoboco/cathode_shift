@@ -528,6 +528,7 @@ void ChunkManager::processReadyChunks(bool force)
         // Применяем актуальные правки в главном потоке до публикации чанка.
         _store.applyEdits(*result.data);
         it->second.chunkData = std::move(result.data);
+        it->second.meshVersionPublished = false;  // Новая версия ещё не передана воркерам.
         it->second.revision = ++_workSerial;
 
         // Используем isAllAir() для пропуска пустых чанков
@@ -786,7 +787,7 @@ bool ChunkManager::setBlockAtWorldPos(const ax::Vec3& worldPos, BlockId id)
     if (previous == id)
         return true;
     _store.recordEdit(key, lx, ly, lz, previous, id);
-    entry.chunkData->setBlock(lx, ly, lz, id);
+    entry.writableData().setBlock(lx, ly, lz, id);
     entry.revision = ++_workSerial;
     entry.dirty = true;
 

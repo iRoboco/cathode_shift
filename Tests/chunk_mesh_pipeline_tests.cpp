@@ -4,8 +4,9 @@
 TEST_CASE("Фоновый меш: кубический снимок и отмена")
 {
     MeshJob job;
-    job.self = std::make_unique<ChunkData>(ChunkKey{0, 0, 0});
-    job.self->setBlock(4, 10, 4, BLOCK_STONE);
+    auto data = std::make_shared<ChunkData>(ChunkKey{0, 0, 0});
+    data->setBlock(4, 10, 4, BLOCK_STONE);
+    job.self = std::move(data);
     job.cancelled.store(true);
     chunkmesh::runMeshJob(job);
     CHECK_FALSE(job.built);
@@ -26,8 +27,9 @@ TEST_CASE("Фоновый меш: снимок Вороного и отсутс�
     job.voronoi = true;
     chunkmesh::runMeshJob(job);
     CHECK_FALSE(job.built);
-    job.self = std::make_unique<ChunkData>(ChunkKey{0, 0, 0});
-    job.self->setBlock(4, 10, 4, BLOCK_STONE);
+    auto data = std::make_shared<ChunkData>(ChunkKey{0, 0, 0});
+    data->setBlock(4, 10, 4, BLOCK_STONE);
+    job.self = std::move(data);
     job.biomes.enabled = false;
     job.biomes.forced = biome::BiomeType::Classic;
     chunkmesh::runMeshJob(job);
