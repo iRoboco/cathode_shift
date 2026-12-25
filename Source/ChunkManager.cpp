@@ -35,11 +35,11 @@ void ChunkManager::init(const Config& cfg)
     _paused      = false;
     _initialized = true;
 
-    _genQueue.maxSize = static_cast<size_t>(_cfg.maxQueueSize);
+    _genQueue.maxSize = static_cast<size_t>(_cfg.streaming.maxQueueSize);
 
     // Атлас террейна: процедурная генерация из сида (TextureFactory.h) или прежний PNG.
-    _terrainAtlas = _cfg.proceduralTextures
-                        ? texgen::createTerrainAtlas(_cfg.textureSeed)
+    _terrainAtlas = _cfg.render.proceduralTextures
+                        ? texgen::createTerrainAtlas(_cfg.render.textureSeed)
                         : ax::Director::getInstance()->getTextureCache()->addImage("textures/terrain_atlas.png");
 
     if (!_terrainAtlas)
@@ -72,7 +72,7 @@ void ChunkManager::startWorkers()
 
     _running.store(true, std::memory_order_release);
 
-    for (int i = 0; i < _cfg.workerThreadCount; ++i)
+    for (int i = 0; i < _cfg.streaming.workerThreadCount; ++i)
         _workers.emplace_back(&ChunkManager::workerLoop, this);
 }
 
@@ -213,8 +213,8 @@ void ChunkManager::resume()
     // текстура станет невалидной. Пересоздаём из кэша.
     if (!_terrainAtlas || _terrainAtlas->getPixelsWide() <= 0)
     {
-        _terrainAtlas = _cfg.proceduralTextures
-                            ? texgen::createTerrainAtlas(_cfg.textureSeed)
+        _terrainAtlas = _cfg.render.proceduralTextures
+                            ? texgen::createTerrainAtlas(_cfg.render.textureSeed)
                             : ax::Director::getInstance()->getTextureCache()->addImage("textures/terrain_atlas.png");
         applyTextureFilter();
         // Общий водный материал держит старую (невалидную) текстуру → сбрасываем,
@@ -339,7 +339,7 @@ void ChunkManager::collectChunksToLoad(const ChunkKey& playerChunk)
     if (_paused)
         return;
 
-    int rd = _cfg.renderDistance;
+    int rd = _cfg.streaming.renderDistance;
     std::vector<std::pair<int, ChunkKey>> candidates;
     // Резервируем память под квадрат видимости, чтобы избежать реаллокаций в цикле
     candidates.reserve((rd * 2 + 1) * (rd * 2 + 1));
@@ -401,7 +401,7 @@ void ChunkManager::collectChunksToUnload(const ChunkKey& playerChunk)
     if (_paused)
         return;
 
-    int unloadDist = _cfg.renderDistance + _cfg.unloadMargin;
+    int unloadDist = _cfg.streaming.renderDistance + _cfg.streaming.unloadMargin;
     for (auto it = _chunks.begin(); it != _chunks.end();)
     {
         const auto& key = it->first;
@@ -466,12 +466,12 @@ ax::Node* ChunkManager::buildChunkVisualNode(const ChunkKey& key, ChunkData& dat
     // Конструктор по умолчанию IndexArray() инициализирует stride=2 (U_SHORT).
     ax::IndexArray inds;
     ax::Mesh* mesh = nullptr;
-    if (_cfg.voronoiTerrain)
+    if (_cfg.world.voronoiTerrain)
     {
         // Воронои-меш легко переваливает за 65535 вершин → 32-битные индексы.
         inds = ax::IndexArray(ax::backend::IndexFormat::U_INT);
         std::vector<voronoi::Vertex> vverts;
-        if (!voronoi::buildChunkMesh(key, _cfg.biomes, data, neighborX0, neighborX1, neighborZ0, neighborZ1,
+        if (!voronoi::buildChunkMesh(key, _cfg.world.biomes, data, neighborX0, neighborX1, neighborZ0, neighborZ1,
                                      vverts, inds))
             AXLOGW("ChunkManager: voronoi mesh truncated at {} vertices (chunk {},{},{})", vverts.size(), key.x,
                    key.y, key.z);
@@ -489,7 +489,7 @@ ax::Node* ChunkManager::buildChunkVisualNode(const ChunkKey& key, ChunkData& dat
     }
     if (!mesh)
         return nullptr;
-    return chunkvisual::finishChunkNode(key, mesh, _terrainAtlas, _cfg.voronoiTerrain, _cfg.pixelArtAA);
+    return chunkvisual::finishChunkNode(key, mesh, _terrainAtlas, _cfg.world.voronoiTerrain, _cfg.render.pixelArtAA);
 }
 
 ax::Node* ChunkManager::buildWaterVisualNode(const ChunkKey& key, ChunkData& data)
@@ -504,7 +504,7 @@ ax::Node* ChunkManager::buildWaterVisualNode(const ChunkKey& key, ChunkData& dat
     return chunkvisual::createWaterNode(key, data, getNeighborData(-1, 0), getNeighborData(1, 0),
                                        getNeighborData(0, -1), getNeighborData(0, 1),
                                        _terrainAtlas, _waterMaterial,
-                                       static_cast<float>(_cfg.renderDistance * CHUNK_SIZE_X),
+                                       static_cast<float>(_cfg.streaming.renderDistance * CHUNK_SIZE_X),
                                        FOG_START_FACTOR, FOG_END_FACTOR, WATER_NODE_TAG);
 }
 
@@ -537,18 +537,18 @@ ChunkWorkStamp ChunkManager::meshStamp(const ChunkKey& key, const ChunkEntry& en
 
 bool ChunkManager::scheduleMeshJob(const ChunkKey& key, ChunkEntry& entry)
 {
-    if (_paused || !_cfg.asyncMeshing || !entry.chunkData)
+    if (_paused || !_cfg.streaming.asyncMeshing || !entry.chunkData)
         return false;
     if (entry.meshJob)
         return false;  // уже собирается; dirty (если выставят) сработает после применения результата
-    if (_meshInFlight >= _cfg.maxMeshJobsInFlight)
+    if (_meshInFlight >= _cfg.streaming.maxMeshJobsInFlight)
         return false;
 
     auto job     = std::make_shared<MeshJob>();
     job->key     = key;
     job->stamp   = meshStamp(key, entry);
-    job->voronoi = _cfg.voronoiTerrain;
-    job->biomes  = _cfg.biomes;
+    job->voronoi = _cfg.world.voronoiTerrain;
+    job->biomes  = _cfg.world.biomes;
 
     // Снимок: копия блоков. ~131 КБ на чанк (uint16_t × 16·256·16) — memcpy порядка десятков мкс.
     job->self = std::make_unique<ChunkData>(*entry.chunkData);
@@ -594,7 +594,7 @@ void ChunkManager::processMeshResults(bool force)
     int applied = 0;
     for (size_t i = 0; i < done.size(); ++i)
     {
-        if (!force && applied >= _cfg.maxMeshAppliesPerFrame)
+        if (!force && applied >= _cfg.streaming.maxMeshAppliesPerFrame)
         {
             // Остаток вернётся в очередь результатов; слот «в полёте» остаётся занятым до применения.
             std::lock_guard<std::mutex> lk(_meshDoneMtx);
@@ -625,7 +625,7 @@ void ChunkManager::processMeshResults(bool force)
         // GPU-ресурсы создаются только в главном потоке.
         if (job->truncated)
             AXLOGW("ChunkManager: voronoi mesh truncated (chunk {},{},{})", key.x, key.y, key.z);
-        ax::Node* node = chunkvisual::createJobNode(*job, _terrainAtlas, _cfg.voronoiTerrain, _cfg.pixelArtAA);
+        ax::Node* node = chunkvisual::createJobNode(*job, _terrainAtlas, _cfg.world.voronoiTerrain, _cfg.render.pixelArtAA);
 
         // Заменяем старые ноды (старый меш виден до этого момента — без мерцания)
         if (e.visualNode && _onUnload)
@@ -675,7 +675,7 @@ void ChunkManager::processReadyChunks(bool force)
     int processed = 0;
     for (size_t i = 0; i < ready.size(); ++i)
     {
-        if (processed >= _cfg.maxGenerationsPerFrame)
+        if (processed >= _cfg.streaming.maxGenerationsPerFrame)
         {
             std::lock_guard<std::mutex> lk(_readyMtx);
             // Возвращаем непроцессированные чанки обратно в очередь для следующего кадра
@@ -719,7 +719,7 @@ void ChunkManager::processReadyChunks(bool force)
             }
             continue;
         }
-        if (_cfg.asyncMeshing)
+        if (_cfg.streaming.asyncMeshing)
         {
             // Меш соберёт воркер: чанк Active сразу (блоки доступны коллизиям), нода появится позже.
             cancelMeshJob(it->second);  // на случай задачи от прежнего «воплощения» чанка
@@ -792,7 +792,7 @@ void ChunkManager::processDirtyChunks()
         return false;
     };
 
-    if (_cfg.asyncMeshing)
+    if (_cfg.streaming.asyncMeshing)
     {
         // Кандидаты: dirty, без задачи в полёте, соседи «осели». Ставим ближайшие к игроку.
         const ChunkKey pc = worldToChunk(_playerWorldPos);
@@ -823,7 +823,7 @@ void ChunkManager::processDirtyChunks()
         int scheduled = 0;
         for (const auto& [dist, key] : cands)
         {
-            if (scheduled >= _cfg.maxDirtyRebuildsPerFrame)
+            if (scheduled >= _cfg.streaming.maxDirtyRebuildsPerFrame)
                 break;
             auto it = _chunks.find(key);
             if (it == _chunks.end() || !scheduleMeshJob(key, it->second))
@@ -839,7 +839,7 @@ void ChunkManager::processDirtyChunks()
         if (entry.dirty && entry.status == ChunkStatus::Active && entry.chunkData && !neighborsPending(key))
         {
             dirtyKeys.push_back(key);
-            if (static_cast<int>(dirtyKeys.size()) >= _cfg.maxDirtyRebuildsPerFrame)
+            if (static_cast<int>(dirtyKeys.size()) >= _cfg.streaming.maxDirtyRebuildsPerFrame)
                 break;
         }
     }
@@ -884,7 +884,7 @@ void ChunkManager::processUnloadQueue()
 
     int processed = 0;
     auto it       = _unloadQueue.begin();
-    while (it != _unloadQueue.end() && processed < _cfg.maxUnloadsPerFrame)
+    while (it != _unloadQueue.end() && processed < _cfg.streaming.maxUnloadsPerFrame)
     {
         const ChunkKey& key = *it;
         auto mapIt          = _chunks.find(key);
@@ -914,7 +914,7 @@ void ChunkManager::processUnloadQueue()
 // =========================================================================
 void ChunkManager::updateChunkFog()
 {
-    float maxDist = static_cast<float>(_cfg.renderDistance * CHUNK_SIZE_X);
+    float maxDist = static_cast<float>(_cfg.streaming.renderDistance * CHUNK_SIZE_X);
     float fogStartDist = maxDist * FOG_START_FACTOR;
     float fogEndDist = maxDist * FOG_END_FACTOR;
     float fogRange = fogEndDist - fogStartDist;
@@ -968,16 +968,16 @@ bool ChunkManager::isChunkActive(const ChunkKey& key) const
 // =========================================================================
 void ChunkManager::setPixelArtAA(bool enabled)
 {
-    if (_cfg.pixelArtAA == enabled)
+    if (_cfg.render.pixelArtAA == enabled)
         return;
-    _cfg.pixelArtAA = enabled;
+    _cfg.render.pixelArtAA = enabled;
 
     // 1) Сэмплер атласа: LINEAR_MIPMAP_LINEAR для AA-шейдера, иначе режим из конфига.
     //    Действует немедленно для всех нодов (текстура общая).
     applyTextureFilter();
 
     // 2) Помечаем активные чанки dirty — ноды пересоберутся в processDirtyChunks()
-    //    уже с актуальным _cfg.pixelArtAA (с программой или на чистом UNLIT).
+    //    уже с актуальным _cfg.render.pixelArtAA (с программой или на чистом UNLIT).
     for (auto& [key, entry] : _chunks)
     {
         if (entry.status == ChunkStatus::Active && entry.visualNode)
@@ -999,7 +999,7 @@ void ChunkManager::applyTextureFilter()
 
     // Режим pixel-art AA: атлас должен быть ЛИНЕЙНЫМ (+ мипы), «резкость»
     // текселей восстанавливает фрагментный шейдер custom/terrain_fs по fwidth.
-    if (_cfg.pixelArtAA)
+    if (_cfg.render.pixelArtAA)
     {
         texParams.magFilter = ax::backend::SamplerFilter::LINEAR;
         texParams.minFilter = ax::backend::SamplerFilter::LINEAR_MIPMAP_LINEAR;
@@ -1013,7 +1013,7 @@ void ChunkManager::applyTextureFilter()
         return;
     }
 
-    switch (_cfg.textureFilter)
+    switch (_cfg.render.textureFilter)
     {
     case TextureFilterMode::NEAREST:
         texParams.magFilter = ax::backend::SamplerFilter::NEAREST;

@@ -42,36 +42,51 @@ TEST_CASE("ChunkManager: проверка конфигурации")
     using Manager = ChunkManager;
     Manager::Config cfg;
     CHECK(Manager::isValidConfig(cfg));
-    cfg.maxQueueSize = -1;
+    cfg.streaming.maxQueueSize = -1;
     CHECK_FALSE(Manager::isValidConfig(cfg));
     cfg = {};
-    cfg.workerThreadCount = 0;
+    cfg.streaming.workerThreadCount = 0;
     CHECK_FALSE(Manager::isValidConfig(cfg));
     cfg = {};
-    cfg.renderDistance = 0;
+    cfg.streaming.renderDistance = 0;
     CHECK_FALSE(Manager::isValidConfig(cfg));
     cfg = {};
-    cfg.unloadMargin = -1;
+    cfg.streaming.unloadMargin = -1;
     CHECK_FALSE(Manager::isValidConfig(cfg));
     cfg = {};
-    cfg.maxMeshJobsInFlight = 0;
+    cfg.streaming.maxMeshJobsInFlight = 0;
     CHECK_FALSE(Manager::isValidConfig(cfg));
     cfg = {};
-    cfg.maxMeshAppliesPerFrame = 0;
+    cfg.streaming.maxMeshAppliesPerFrame = 0;
     CHECK_FALSE(Manager::isValidConfig(cfg));
     cfg = {};
-    cfg.maxGenerationsPerFrame = 0;
+    cfg.streaming.maxGenerationsPerFrame = 0;
     CHECK_FALSE(Manager::isValidConfig(cfg));
     cfg = {};
-    cfg.maxUnloadsPerFrame = -1;
+    cfg.streaming.maxUnloadsPerFrame = -1;
     CHECK_FALSE(Manager::isValidConfig(cfg));
     cfg = {};
-    cfg.maxDirtyRebuildsPerFrame = 0;
+    cfg.streaming.maxDirtyRebuildsPerFrame = 0;
     CHECK_FALSE(Manager::isValidConfig(cfg));
     cfg = {};
-    cfg.renderDistance = 23170;
+    cfg.streaming.renderDistance = 23170;
     CHECK_FALSE(Manager::isValidConfig(cfg));
     cfg = {};
-    cfg.unloadMargin = 23169;
+    cfg.streaming.unloadMargin = 23169;
     CHECK_FALSE(Manager::isValidConfig(cfg));
+}
+
+TEST_CASE("Настройки мира: бюджеты проверяются независимо от отображения")
+{
+    WorldSettings cfg;
+    cfg.render.pixelArtAA = true;
+    cfg.render.pixelateTiles = true;
+    cfg.world.voronoiTerrain = false;
+    CHECK(isValidWorldSettings(cfg));
+    cfg.streaming.maxMeshJobsInFlight = 0;
+    CHECK_FALSE(isValidWorldSettings(cfg));
+    cfg.streaming.maxMeshJobsInFlight = 1;
+    CHECK(isValidWorldSettings(cfg));
+    CHECK(cfg.render.pixelArtAA);
+    CHECK_FALSE(cfg.world.voronoiTerrain);
 }

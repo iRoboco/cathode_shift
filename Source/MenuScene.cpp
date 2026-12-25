@@ -98,14 +98,14 @@ void MenuScene::setupChunkManager()
 {
     // Конфигурация менеджера: оптимизирована для превью, а не для геймплея
     ChunkManager::Config cfg;
-    cfg.renderDistance           = 5;
-    cfg.unloadMargin             = 3;
-    cfg.workerThreadCount        = std::max(1u, std::thread::hardware_concurrency() / 2);
-    cfg.maxGenerationsPerFrame   = 8;
-    cfg.maxUnloadsPerFrame       = 4;
-    cfg.maxQueueSize             = 128;
-    cfg.maxDirtyRebuildsPerFrame = 2;
-    cfg.textureFilter            = TextureFilterMode::NEAREST_MIPMAP_NEAREST;
+    cfg.streaming.renderDistance           = 5;
+    cfg.streaming.unloadMargin             = 3;
+    cfg.streaming.workerThreadCount        = std::max(1u, std::thread::hardware_concurrency() / 2);
+    cfg.streaming.maxGenerationsPerFrame   = 8;
+    cfg.streaming.maxUnloadsPerFrame       = 4;
+    cfg.streaming.maxQueueSize             = 128;
+    cfg.streaming.maxDirtyRebuildsPerFrame = 2;
+    cfg.render.textureFilter            = TextureFilterMode::NEAREST_MIPMAP_NEAREST;
 
     _chunkMgr.init(cfg);
 

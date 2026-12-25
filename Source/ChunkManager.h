@@ -26,6 +26,7 @@
 #pragma once
 #include "axmol.h"
 #include "Biome.h"
+#include "WorldSettings.h"
 #include "VoxelData.h"
 #include "ChunkWorkRevision.h"
 #include "WorldEdits.h"
@@ -52,23 +53,6 @@
 static constexpr int WATER_NODE_TAG = 0x574154;  // ASCII 'WAT'
 
 /// @} // конец группы "Константы визуализации"
-
-// ============================================================================
-/** @name Режимы фильтрации текстур
- *  @{ */
-// ============================================================================
-
-/**
- * @brief Режим фильтрации текстур для воксельного атласа
- */
-enum class TextureFilterMode
-{
-    NEAREST,                 ///< Ближайший сосед, без mipmaps (чёткие пиксели, но дрожат вдали)
-    NEAREST_MIPMAP_NEAREST,  ///< NEAREST + mipmaps, ближайший мип-уровень (резко, но возможны «скачки» между уровнями)
-    NEAREST_MIPMAP_LINEAR    ///< NEAREST внутри уровня + линейно МЕЖДУ мип-уровнями (резкие тексели, плавная дистанция — против дрожания)
-};
-
-/// @} // конец группы "Режимы фильтрации текстур"
 
 /// @brief Статус жизненного цикла чанка в менеджере
 enum class ChunkStatus
@@ -119,86 +103,11 @@ public:
     /// @brief Множитель полного тумана (доля от renderDistance)
     static constexpr float FOG_END_FACTOR = 1.0f;
 
-    /**
-     * @brief Параметры настройки поведения менеджера
-     *
-     * @note Все изменения конфигурации применяются только при вызове init().
-     *       Динамическое изменение параметров во время работы не поддерживается.
-     */
-    struct Config
-    {
-        int renderDistance         = 8;  ///< Радиус видимости чанков от игрока (в чанках)
-        int unloadMargin           = 2;  ///< Дополнительный буфер перед выгрузкой (рендер + margin)
-        int workerThreadCount      = 2;  ///< Количество фоновых потоков генерации
-        int maxGenerationsPerFrame = 2;  ///< Макс. чанков для визуализации за один кадр
-        int maxUnloadsPerFrame     = 4;  ///< Макс. чанков для выгрузки за один кадр
+    /// @brief Настройки мира, стриминга и отображения при инициализации.
+    using Config = WorldSettings;
 
-        /// @brief Лимит очереди генерации для защиты от переполнения памяти
-        int maxQueueSize = 128;
-
-        /// @brief Лимит перестроений мешей dirty-чанков за кадр
-        int maxDirtyRebuildsPerFrame = 2;
-
-        /// @brief Режим фильтрации текстур атласа
-        TextureFilterMode textureFilter = TextureFilterMode::NEAREST_MIPMAP_NEAREST;
-
-        /// @brief Кастомный шейдер террейна с «antialiased pixel art» выборкой.
-        /// При true чанки рендерятся шейдером custom/terrain_*, а атлас
-        /// привязывается с LINEAR_MIPMAP_LINEAR (этого требует fwidth-сглаживание).
-        /// Тексели остаются резкими вблизи, но не дрожат вдали — без анизотропии.
-        /// При false — обычный встроенный UNLIT + режим из textureFilter.
-        bool pixelArtAA = false;
-
-        /// @brief Биом-зависимый террейн (см. Biome.h, VoronoiMeshBuilder.h): кубы / ячейки Вороного /
-        /// «желе» в одном мире. false → прежние кубы старым билдером (UNLIT, без нормалей).
-        /// Геометрия считается из координат (биомы и сиды — чистые функции) — в сейве хранится
-        /// только тип блока. Вода остаётся кубической. Коллизии/рейкаст пока по сетке.
-        bool voronoiTerrain = true;
-
-        /// @brief Процедурный атлас террейна (TextureFactory.h): текстуры генерируются
-        /// из textureSeed на лету, PNG не загружается. false → прежний Content/textures/terrain_atlas.png.
-        bool proceduralTextures = true;
-
-        /// @brief Сид процедурного атласа. Привяжите к сиду мира: узор стабилен между запусками.
-        uint32_t textureSeed = 1337;
-
-        /// @brief Пикселизация тайлов («занижение» разрешения атласа в шейдерах
-        /// voronoi_terrain и water). Реализовано uniform'ом u_tilePx: квантование UV
-        /// во фрагментнике, поэтому включается/выключается НА ЛЕТУ — без перегенерации
-        /// атласа и ребилда мешей. Клавиша P в игре, чекбокс в меню паузы/настроек.
-        bool pixelateTiles = false;
-
-        /// @brief «Разрешение» тайла при пикселизации (ячеек на сторону тайла).
-        /// 8–16 — жёсткое ретро, 32 — классический низкополигональный вид, 64 — лёгкое
-        /// огрубление. Диапазон зажимается в [4, 128] (атлас рисует тайлы 128×128).
-        float tilePixelRes = 32.0f;
-
-        /// @brief Биомы: размер областей, ширина смешивания, частоты типов, сид мира.
-        /// Привяжите biomes.seed к сиду мира. enabled=false → весь мир одного типа biomes.forced.
-        biome::BiomeConfig biomes{};
-
-        /// @brief Сборка мешей террейна в фоновых воркерах (общая очередь с генерацией).
-        /// false → прежнее поведение: меш строится синхронно в главном потоке.
-        bool asyncMeshing = true;
-
-        /// @brief Макс. число одновременно «в полёте» задач сборки (очередь + выполняются + ждут применения).
-        /// Каждая задача держит снимок 5 чанков (~650 КБ при 16-бит BlockId), поэтому лимит ограничивает память.
-        int maxMeshJobsInFlight = 24;
-
-        /// @brief Сколько готовых мешей применять (создание ax::Mesh/нода) за кадр.
-        int maxMeshAppliesPerFrame = 4;
-    };
-
-    /// @brief Проверяет диапазоны и согласованность параметров до запуска воркеров.
-    static bool isValidConfig(const Config& cfg) noexcept
-    {
-        // Размер квадрата видимости вычисляется в int при резервировании кандидатов.
-        constexpr int maxRadius = 23169;
-        return cfg.renderDistance > 0 && cfg.renderDistance <= maxRadius && cfg.unloadMargin >= 0 &&
-               cfg.unloadMargin <= maxRadius - cfg.renderDistance && cfg.workerThreadCount > 0 &&
-               cfg.maxQueueSize > 0 && cfg.maxGenerationsPerFrame > 0 && cfg.maxUnloadsPerFrame > 0 &&
-               cfg.maxDirtyRebuildsPerFrame > 0 && cfg.maxMeshJobsInFlight > 0 && cfg.maxMeshAppliesPerFrame > 0;
-    }
+    /// @brief Проверяет диапазоны бюджетов до запуска воркеров.
+    static bool isValidConfig(const Config& cfg) noexcept { return isValidWorldSettings(cfg); }
 
     /// @} // конец группы "Конфигурация"
 
@@ -337,21 +246,21 @@ public:
     /**
      * @brief Текущее состояние режима «antialiased pixel art».
      */
-    bool isPixelArtAA() const { return _cfg.pixelArtAA; }
+    bool isPixelArtAA() const { return _cfg.render.pixelArtAA; }
 
     /**
      * @brief Включён ли биом-зависимый (воронои/желе) террейн.
      * @note Используется рейкастером: при true прицел строится по реальной
      *       ячейке Вороного (voronoi::buildBlockFace), при false — по сетке.
      */
-    bool isVoronoiTerrain() const { return _cfg.voronoiTerrain; }
+    bool isVoronoiTerrain() const { return _cfg.world.voronoiTerrain; }
 
     /**
      * @brief Конфиг биомов (сид мира, curvature/softness — чистые функции позиции).
      * @note Нужен рейкастеру для точного воспроизведения геометрии видимой грани.
      *       Потокобезопасно: конфиг неизменен после init().
      */
-    const biome::BiomeConfig& getBiomeConfig() const { return _cfg.biomes; }
+    const biome::BiomeConfig& getBiomeConfig() const { return _cfg.world.biomes; }
 
     /**
      * @brief Включает/выключает кастомный шейдер террейна (pixel-art AA) на лету.
@@ -368,12 +277,12 @@ public:
     /**
      * @brief Текущее состояние пикселизации тайлов (uniform u_tilePx в шейдерах).
      */
-    bool isTilePixelate() const { return _cfg.pixelateTiles; }
+    bool isTilePixelate() const { return _cfg.render.pixelateTiles; }
 
     /**
      * @brief «Разрешение» тайла при пикселизации (ячеек на сторону тайла).
      */
-    float getTilePixelRes() const { return _cfg.tilePixelRes; }
+    float getTilePixelRes() const { return _cfg.render.tilePixelRes; }
 
     /**
      * @brief Включает/выключает пикселизацию тайлов на лету.
@@ -383,12 +292,12 @@ public:
      * который сцены тикают каждый кадр (GameScene::update / MainMenuScene::update).
      * Поэтому переключение мгновенное и бесплатное.
      */
-    void setTilePixelate(bool enabled) { _cfg.pixelateTiles = enabled; }
+    void setTilePixelate(bool enabled) { _cfg.render.pixelateTiles = enabled; }
 
     /**
      * @brief Задаёт «разрешение» тайла при пикселизации, зажимая в [4, 128].
      */
-    void setTilePixelRes(float px) { _cfg.tilePixelRes = std::clamp(px, 4.0f, 128.0f); }
+    void setTilePixelRes(float px) { _cfg.render.tilePixelRes = std::clamp(px, 4.0f, 128.0f); }
 
     /// @} // конец группы "Конструкторы и управление жизненным циклом"
 
@@ -477,7 +386,7 @@ public:
      */
     biome::BiomeSample sampleBiome(const ax::Vec3& worldPos) const
     {
-        return biome::sample(_cfg.biomes, worldPos.x, worldPos.z);
+        return biome::sample(_cfg.world.biomes, worldPos.x, worldPos.z);
     }
 
     /**
@@ -678,7 +587,7 @@ private:
      * @brief Применяет настройки фильтрации текстур к атласу _terrainAtlas.
      *
      * Конфигурирует параметры сэмплирования (Sampler/Texture Parameters)
-     * согласно выбранному режиму в * _cfg.textureFilter. Поддерживает
+     * согласно выбранному режиму в * _cfg.render.textureFilter. Поддерживает
      * NEAREST (классический * pixel-art) и NEAREST_MIPMAP_NEAREST (pixel-art
      * mipmaps для устранения мерцания на дальних дистанциях).
      *
@@ -705,7 +614,7 @@ private:
      * @par Механизм:
      * - Проверяет что _workers пуст (защита от дублирования)
      * - Устанавливает _running = true (atomic release для видимости в воркерах)
-     * - Создаёт _cfg.workerThreadCount потоков, выполняющих workerLoop()
+     * - Создаёт _cfg.streaming.workerThreadCount потоков, выполняющих workerLoop()
      *
      * @note Выносится в отдельный метод для повторного использования в resume()
      *       без дублирования кода запуска потоков.
@@ -780,7 +689,7 @@ private:
      *
      * @par Механизм:
      * 1. Атомарно извлекает все элементы из _readyChunks в локальный вектор
-     * 2. Обрабатывает максимум _cfg.maxGenerationsPerFrame чанков за кадр:
+     * 2. Обрабатывает максимум _cfg.streaming.maxGenerationsPerFrame чанков за кадр:
      *    - Проверяет что чанк всё ещё актуален (не помечен на выгрузку)
      *    - Перемещает chunkData в соответствующий ChunkEntry
      *    - Если чанк полностью из воздуха: пропускает создание меша (оптимизация)
@@ -798,7 +707,7 @@ private:
      * @brief Выгрузка чанков из _unloadQueue
      *
      * @par Механизм:
-     * 1. Обрабатывает максимум _cfg.maxUnloadsPerFrame записей за кадр
+     * 1. Обрабатывает максимум _cfg.streaming.maxUnloadsPerFrame записей за кадр
      * 2. Для каждого ключа:
      *    - Находит запись в _chunks, проверяет статус QueuedForUnload
      *    - Вызывает _onUnload() для удаления визуального нода из сцены
@@ -819,7 +728,7 @@ private:
      * на стыке чанков остаются лишние грани → визуальные артефакты.
      *
      * @par Механизм:
-     * 1. Собирает до _cfg.maxDirtyRebuildsPerFrame активных чанков с флагом dirty
+     * 1. Собирает до _cfg.streaming.maxDirtyRebuildsPerFrame активных чанков с флагом dirty
      * 2. Для каждого:
      *    - Удаляет старый визуальный нод через _onUnload()
      *    - Перестраивает меш через buildChunkVisualNode() с учётом новых соседей

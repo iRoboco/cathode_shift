@@ -121,23 +121,23 @@ void MainMenuScene::setupChunkManager()
 {
     // Конфигурация: увеличенный preview для впечатляющего фона меню.
     ChunkManager::Config cfg;
-    cfg.renderDistance         = 10;  // x2 от предыдущего 5 → диаметр 21 чанк
-    cfg.workerThreadCount      = 2;
-    cfg.maxGenerationsPerFrame = 4;
-    cfg.unloadMargin           = 1;
-    cfg.textureFilter          = TextureFilterMode::NEAREST_MIPMAP_LINEAR;
+    cfg.streaming.renderDistance         = 10;  // x2 от предыдущего 5 → диаметр 21 чанк
+    cfg.streaming.workerThreadCount      = 2;
+    cfg.streaming.maxGenerationsPerFrame = 4;
+    cfg.streaming.unloadMargin           = 1;
+    cfg.render.textureFilter          = TextureFilterMode::NEAREST_MIPMAP_LINEAR;
     // Antialiased-pixel-art шейдер: атлас грузится с LINEAR_MIPMAP_LINEAR,
     // textureFilter выше остаётся фолбэком, если выключить pixelArtAA.
     // Значение берём из настроек (общее с игрой), по умолчанию включено.
-    cfg.pixelArtAA             = UserDefault::getInstance()->getBoolForKey(kKeyPixelArtAA, true);
+    cfg.render.pixelArtAA             = UserDefault::getInstance()->getBoolForKey(kKeyPixelArtAA, true);
     // Пикселизация тайлов — общая с игрой настройка (uniform на лету), чтобы
     // превью в меню совпадало с тем, что увидит игрок в мире.
-    cfg.pixelateTiles          = UserDefault::getInstance()->getBoolForKey(kKeyTilePixelate, false);
-    cfg.tilePixelRes           = std::clamp(UserDefault::getInstance()->getFloatForKey(kKeyTilePixelRes, 32.0f), 4.0f, 128.0f);
+    cfg.render.pixelateTiles          = UserDefault::getInstance()->getBoolForKey(kKeyTilePixelate, false);
+    cfg.render.tilePixelRes           = std::clamp(UserDefault::getInstance()->getFloatForKey(kKeyTilePixelRes, 32.0f), 4.0f, 128.0f);
 
-    cfg.biomes.frequency     = {0.40f, 0.20f, 0.40f, 0.0f, 0.0f};
-    cfg.biomes.macroCellSize = 64;
-    cfg.biomes.blendWidth    = 16;
+    cfg.world.biomes.frequency     = {0.40f, 0.20f, 0.40f, 0.0f, 0.0f};
+    cfg.world.biomes.macroCellSize = 64;
+    cfg.world.biomes.blendWidth    = 16;
     _chunkMgr.init(cfg);
 
     // Генерация в фоновом потоке: общий генератор мира (как в GameScene),

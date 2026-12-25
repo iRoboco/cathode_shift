@@ -122,28 +122,28 @@ bool GameScene::init()
 
     // Конфигурация чанков
     ChunkManager::Config cfg;
-    cfg.renderDistance           = userRenderDist;
-    cfg.unloadMargin             = 3;
-    cfg.workerThreadCount        = std::max(1u, std::thread::hardware_concurrency() / 2);
-    cfg.maxGenerationsPerFrame   = 2;
-    cfg.maxUnloadsPerFrame       = 4;
-    cfg.maxQueueSize             = 128;
+    cfg.streaming.renderDistance           = userRenderDist;
+    cfg.streaming.unloadMargin             = 3;
+    cfg.streaming.workerThreadCount        = std::max(1u, std::thread::hardware_concurrency() / 2);
+    cfg.streaming.maxGenerationsPerFrame   = 2;
+    cfg.streaming.maxUnloadsPerFrame       = 4;
+    cfg.streaming.maxQueueSize             = 128;
     // Подняли с 2 до 4: после фиксов мешинга (реалистичный reserve + обрезка по Y)
     // и отложенной перестройки до «оседания» соседей каждый ребилд стал заметно
     // дешевле и реже, поэтому осевшую пачку чанков можно разгребать быстрее.
-    cfg.maxDirtyRebuildsPerFrame = 4;
+    cfg.streaming.maxDirtyRebuildsPerFrame = 4;
     // Кастомный шейдер террейна: antialiased pixel art (резко вблизи, без дрожания
     // вдали). Атлас при этом грузится с LINEAR_MIPMAP_LINEAR. Управляется из меню
     // паузы и сохраняется в UserDefault (по умолчанию включён).
-    cfg.pixelArtAA               = ud->getBoolForKey(kKeyPixelArtAA, true);
+    cfg.render.pixelArtAA               = ud->getBoolForKey(kKeyPixelArtAA, true);
     // Пикселизация тайлов: uniform-переключатель «на лету» (клавиша P / меню паузы),
     // без ребилда мешей и перегенерации атласа. Настройка сохраняется.
-    cfg.pixelateTiles            = ud->getBoolForKey(kKeyTilePixelate, false);
-    cfg.tilePixelRes             = std::clamp(ud->getFloatForKey(kKeyTilePixelRes, 32.0f), 4.0f, 128.0f);
+    cfg.render.pixelateTiles            = ud->getBoolForKey(kKeyTilePixelate, false);
+    cfg.render.tilePixelRes             = std::clamp(ud->getFloatForKey(kKeyTilePixelRes, 32.0f), 4.0f, 128.0f);
  
-    cfg.biomes.frequency     = {0.40f, 0.20f, 0.40f, 0.0f, 0.0f};
-    cfg.biomes.macroCellSize = 64;
-    cfg.biomes.blendWidth    = 16;
+    cfg.world.biomes.frequency     = {0.40f, 0.20f, 0.40f, 0.0f, 0.0f};
+    cfg.world.biomes.macroCellSize = 64;
+    cfg.world.biomes.blendWidth    = 16;
 	_chunkMgr.init(cfg);
 
     // Генерация мира — общий генератор (WorldGenerator.h): рельеф, пляжи,
