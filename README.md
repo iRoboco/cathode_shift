@@ -35,6 +35,6 @@ ctest --test-dir build-win64 -C Debug --output-on-failure
 ## Документация
 
 - [Архитектура менеджера чанков](Docs/ChunkManager.md)
-- [Итоговая сверка архитектуры](Docs/Architecture-review.md)
 - [Математика кубического мешинга](Docs/ChunkMeshBuilder.md)
+- [Итоговая сверка архитектуры](Docs/Architecture-review.md)
 - [План рефакторинга](REFACTORING-PLAN.md)
