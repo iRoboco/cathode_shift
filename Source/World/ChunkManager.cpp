@@ -75,8 +75,7 @@ void ChunkManager::shutdown()
         _meshDone.clear();
     }
     _meshInFlight = 0;
-    _genPendingSet.clear();
-    _unloadQueue.clear();
+    _streamer.clear();
 
     // Удаляем все визуальные ноды из сцены
     for (auto& [key, entry] : _store.entries())
@@ -132,7 +131,7 @@ void ChunkManager::pause()
     // НЕ очищаем _store.entries() — это ядро данных.
     // Используем clearAndReset вместо прямого доступа к полям. Сбрасываем флаг для будущего resume
     _scheduler.queue().clearAndReset();
-    _genPendingSet.clear();
+    _streamer.clearPending();
 
     AXLOGI("ChunkManager: paused, {} chunks preserved", _store.entries().size());
 }
@@ -274,20 +273,7 @@ void ChunkManager::collectChunksToLoad(const ChunkKey& playerChunk)
     if (_paused)
         return;
 
-    int rd = _cfg.streaming.renderDistance;
-    std::vector<std::pair<int, ChunkKey>> candidates;
-    candidates.reserve((rd * 2 + 1) * (rd * 2 + 1));
-    chunk_streaming::forEachVisible(playerChunk, rd, [&](const ChunkKey& key, int dist) {
-        auto it = _store.entries().find(key);
-        if (it != _store.entries().end() && it->second.status != ChunkStatus::None)
-            return;
-        if (_genPendingSet.count(key))
-            return;
-        candidates.emplace_back(dist, key);
-    });
-
-    // Сортируем кандидатов: ближние к игроку будут идти первыми
-    std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    const auto candidates = _streamer.loadCandidates(_store, playerChunk, _cfg.streaming.renderDistance);
 
     for (const auto& [dist, key] : candidates)
     {
@@ -312,7 +298,7 @@ void ChunkManager::collectChunksToLoad(const ChunkKey& playerChunk)
         entry.chunkData.reset();
         entry.dirty = false;
         // Регистрируем чанк как "ожидающий генерации", чтобы не дублировать задачи
-        _genPendingSet.insert(key);
+        _streamer.beginGeneration(key);
     }
 }
 
@@ -344,7 +330,7 @@ void ChunkManager::collectChunksToUnload(const ChunkKey& playerChunk)
             entry.status = ChunkStatus::QueuedForUnload;
             _store.markNeighborsDirty(key);
             cancelMeshJob(entry);  // воркеру незачем собирать меш выгружаемого чанка
-            _unloadQueue.push_back(key);
+            _streamer.enqueueUnload(key);
             ++it;
         }
         else
@@ -554,7 +540,7 @@ void ChunkManager::processReadyChunks(bool force)
             it->second.status     = ChunkStatus::Active;
             it->second.visualNode = nullptr;
             it->second.dirty      = false;
-            _genPendingSet.erase(key);
+            _streamer.finishGeneration(key);
             ++processed;
             _store.markNeighborsDirty(key);
             continue;
@@ -566,7 +552,7 @@ void ChunkManager::processReadyChunks(bool force)
             it->second.status     = ChunkStatus::Active;
             it->second.visualNode = nullptr;
             it->second.waterNode  = nullptr;
-            _genPendingSet.erase(key);
+            _streamer.finishGeneration(key);
             // Не вышло поставить (лимит в полёте) — dirty повторит попытку из processDirtyChunks().
             it->second.dirty = !scheduleMeshJob(key, it->second);
             _store.markNeighborsDirty(key);
@@ -578,7 +564,7 @@ void ChunkManager::processReadyChunks(bool force)
         it->second.waterNode  = buildWaterVisualNode(key, *it->second.chunkData);
         it->second.status     = ChunkStatus::Active;
         it->second.dirty      = false;
-        _genPendingSet.erase(key);
+        _streamer.finishGeneration(key);
         notifyChunkVisuals(key, it->second, true);
         _store.markNeighborsDirty(key);
         ++processed;
@@ -595,14 +581,14 @@ void ChunkManager::processDirtyChunks()
         return;
 
     // Откладываем перестройку, пока хоть один сосед по X/Z ещё стоит в очереди
-    // генерации (_genPendingSet). Иначе чанк перестраивался бы заново на приход
+    // генерации (ChunkStreamer). Иначе чанк перестраивался бы заново на приход
     // КАЖДОГО из 4 соседей по отдельности (до 4 полных ребилдов вместо одного).
     // Дождавшись, пока соседи «осядут», схлопываем это в единственную перестройку.
     // Сосед вне радиуса видимости в набор не попадает — его ждать не будем, и
     // пограничная «стена» в сторону незагруженной области останется (это корректно).
     auto neighborsPending = [&](const ChunkKey& k) {
         for (const auto& nk : chunk_streaming::horizontalNeighbors(k))
-            if (_genPendingSet.count(nk))
+            if (_streamer.pending(nk))
                 return true;
         return false;
     };
@@ -678,8 +664,8 @@ void ChunkManager::processUnloadQueue()
         return;
 
     int processed = 0;
-    auto it       = _unloadQueue.begin();
-    while (it != _unloadQueue.end() && processed < _cfg.streaming.maxUnloadsPerFrame)
+    auto it       = _streamer.unloadQueue().begin();
+    while (it != _streamer.unloadQueue().end() && processed < _cfg.streaming.maxUnloadsPerFrame)
     {
         const ChunkKey& key = *it;
         auto mapIt          = _store.entries().find(key);
@@ -688,8 +674,8 @@ void ChunkManager::processUnloadQueue()
             clearChunkVisuals(key, mapIt->second);
             cancelMeshJob(mapIt->second);
             _store.entries().erase(mapIt);
-            _genPendingSet.erase(key);
-            it = _unloadQueue.erase(it);
+            _streamer.finishGeneration(key);
+            it = _streamer.unloadQueue().erase(it);
             ++processed;
         }
         else

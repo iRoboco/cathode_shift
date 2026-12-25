@@ -45,12 +45,12 @@ ax::Node* createWaterNode(const ChunkKey& key, const ChunkData& data,
 
 /// @brief Ресурсы визуализации чанков. Все операции выполняются в главном потоке.
 /// Атлас принадлежит кэшу Axmol, водный материал удерживается этим объектом.
-class ChunkVisualResources
+class ChunkRenderCache
 {
 public:
-    ChunkVisualResources() = default;
-    ChunkVisualResources(const ChunkVisualResources&) = delete;
-    ChunkVisualResources& operator=(const ChunkVisualResources&) = delete;
+    ChunkRenderCache() = default;
+    ChunkRenderCache(const ChunkRenderCache&) = delete;
+    ChunkRenderCache& operator=(const ChunkRenderCache&) = delete;
 
     void initialize(const RenderSettings& settings);
     /// @brief При потере контекста заменяет атлас и сбрасывает водный материал.

@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "ChunkStreaming.h"
+#include "ChunkStreamer.h"
 #include <set>
 #include <utility>
 
@@ -35,4 +36,23 @@ TEST_CASE("Соседи чанка по горизонтали")
     CHECK(neighbors[1] == ChunkKey{5, 2, -3});
     CHECK(neighbors[2] == ChunkKey{4, 2, -4});
     CHECK(neighbors[3] == ChunkKey{4, 2, -2});
+}
+
+TEST_CASE("Стример: кандидаты исключают активные и ожидающие чанки")
+{
+    ChunkStore store;
+    ChunkStreamer streamer;
+    const ChunkKey center{0, 0, 0};
+    store.entries()[center].status = ChunkStatus::Active;
+    const ChunkKey pending{1, 0, 0};
+    streamer.beginGeneration(pending);
+    auto candidates = streamer.loadCandidates(store, center, 1);
+    CHECK(candidates.size() == 7);
+    for (const auto& candidate : candidates)
+    {
+        CHECK_FALSE(candidate.second == center);
+        CHECK_FALSE(candidate.second == pending);
+    }
+    streamer.finishGeneration(pending);
+    CHECK(streamer.loadCandidates(store, center, 1).size() == 8);
 }
