@@ -4,6 +4,7 @@
  */
 
 #include "VoxelRaycaster.h"
+#include "Gameplay/BlockInteractor.h"
 #include "ChunkMeshBuilder.h"    // Для ChunkVertex, buildChunkMesh, createMesh
 #include "VoronoiMeshBuilder.h"  // voronoi::buildBlockFace — прицел по реальной грани
 #include "renderer/backend/ProgramManager.h"
@@ -862,25 +863,33 @@ void VoxelRaycasterNode::hideAll()
 //  Действия
 // ============================================================================
 
+namespace
+{
+BlockTarget blockTarget(const VoxelHit& h)
+{
+    return {h.bx, h.by, h.bz, static_cast<int>(h.normal.x), static_cast<int>(h.normal.y),
+            static_cast<int>(h.normal.z), h.blockId};
+}
+
+bool writeBlock(ChunkManager* mgr, int x, int y, int z, BlockId id)
+{
+    return mgr->setBlockAtWorldPos(ax::Vec3{static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f,
+                                         static_cast<float>(z) + 0.5f}, id);
+}
+}
+
 bool VoxelRaycasterNode::breakBlock()
 {
-    if (!_lastHit.has_value() || !_mgr)
+    if (!_lastHit || !_mgr)
         return false;
     const VoxelHit& h = *_lastHit;
-    if (h.normal == ax::Vec3::ZERO)
-        return false;
-    if (h.blockId == BLOCK_WATER)
-        return false;  // Вода не разрушается через рейкастер
-
-    // Спавним фрагменты ДО удаления блока (пока есть hit с blockId)
-    spawnBreakFragments(h);
-
-    bool ok = _mgr->setBlockAtWorldPos(
-        Vec3{static_cast<float>(h.bx) + 0.5f, static_cast<float>(h.by) + 0.5f, static_cast<float>(h.bz) + 0.5f},
-        BLOCK_AIR);
-
+    const bool ok = BlockInteractor::breakBlock(blockTarget(h), [this](int x, int y, int z, BlockId id) {
+        return writeBlock(_mgr, x, y, z, id);
+    });
     if (ok)
     {
+        // Для частиц достаточно сохранённого hit с типом удалённого блока.
+        spawnBreakFragments(h);
         AXLOG("[VoxelRaycaster] breakBlock at (%d, %d, %d) id=%u — OK", h.bx, h.by, h.bz,
               static_cast<unsigned>(h.blockId));
         _breakProgress = 0.0f;
@@ -890,34 +899,24 @@ bool VoxelRaycasterNode::breakBlock()
 
 bool VoxelRaycasterNode::placeBlock(BlockId id)
 {
-    if (!_lastHit.has_value() || !_mgr)
-        return false;
-    if (id == BLOCK_AIR)
+    if (!_lastHit || !_mgr)
         return false;
     const VoxelHit& h = *_lastHit;
-    if (h.normal == ax::Vec3::ZERO)
-        return false;
-
-    // Проверка коллизии с капсулой игрока перед установкой блока
+    BlockBounds bounds{};
+    const BlockBounds* player = nullptr;
     if (_playerCapsule)
     {
-        Vec3 bMin(h.adjX(), h.adjY(), h.adjZ());
-        Vec3 bMax = bMin + Vec3(1, 1, 1);
-        Vec3 cMin = _playerCapsule->bottomPos - Vec3(_playerCapsule->radius, 0, _playerCapsule->radius);
-        Vec3 cMax =
-            _playerCapsule->bottomPos + Vec3(_playerCapsule->radius, _playerCapsule->height, _playerCapsule->radius);
-        if (bMin.x < cMax.x && bMax.x > cMin.x && bMin.y < cMax.y && bMax.y > cMin.y && bMin.z < cMax.z &&
-            bMax.z > cMin.z)
-            return false;  // Блок пересекается с игроком
+        const auto& p = _playerCapsule->bottomPos;
+        const float r = _playerCapsule->radius;
+        bounds = {p.x - r, p.y, p.z - r, p.x + r, p.y + _playerCapsule->height, p.z + r};
+        player = &bounds;
     }
-
-    bool ok = _mgr->setBlockAtWorldPos(h.adjacentCenter(), id);
-
+    const bool ok = BlockInteractor::placeBlock(blockTarget(h), id, player, [this](int x, int y, int z, BlockId value) {
+        return writeBlock(_mgr, x, y, z, value);
+    });
     if (ok)
-    {
-        AXLOG("[VoxelRaycaster] placeBlock id=%u at adjacent (%d, %d, %d) — OK", static_cast<unsigned>(id), h.adjX(),
-              h.adjY(), h.adjZ());
-    }
+        AXLOG("[VoxelRaycaster] placeBlock id=%u at adjacent (%d, %d, %d) — OK", static_cast<unsigned>(id),
+              h.adjX(), h.adjY(), h.adjZ());
     return ok;
 }
 
