@@ -33,6 +33,7 @@ if(XCODE)
   set(CMAKE_XCODE_GENERATE_TOP_LEVEL_PROJECT_ONLY TRUE)
 endif()
 
+
 set(_is_axmol_embed FALSE)
 set(_AX_USE_PREBUILT FALSE)
 
@@ -129,4 +130,10 @@ if(CATHODE_BUILD_TESTS)
   endif()
   add_test(NAME chunk_data COMMAND chunk_data_tests)
   set_tests_properties(chunk_data PROPERTIES TIMEOUT 30)
+endif()
+
+# CPU-замеры мешинга запускаются отдельно от игры и тестов.
+option(CATHODE_BUILD_BENCHMARKS "Build CPU mesh benchmarks" OFF)
+if(CATHODE_BUILD_BENCHMARKS)
+  add_subdirectory(Benchmarks)
 endif()

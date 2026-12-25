@@ -2,6 +2,16 @@
 #include "ChunkMeshBuilder.h"
 #include "ChunkVisuals.h"
 
+TEST_CASE("Кубический меш: учебное разделение атрибутов")
+{
+    const std::vector<ChunkVertex> vertices = {{1, 2, 3, 0.25f, 0.5f}, {4, 5, 6, 0.75f, 1}};
+    const auto arrays = deinterleaveChunkVertices(vertices);
+    CHECK(arrays.positions == std::vector<float>{1, 2, 3, 4, 5, 6});
+    CHECK(arrays.normals == std::vector<float>{0, 1, 0, 0, 1, 0});
+    CHECK(arrays.uvs == std::vector<float>{0.25f, 0.5f, 0.75f, 1});
+    CHECK(deinterleaveChunkVertices({}).positions.empty());
+}
+
 TEST_CASE("Кубический меш: пустой чанк")
 {
     ChunkData chunk({0, 0, 0});

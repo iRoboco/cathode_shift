@@ -24,6 +24,31 @@ ax::Mesh* createMesh(const ChunkInterleavedVertices& vertices, const ax::IndexAr
  */
 /// @{
 
+ChunkVertexArrays deinterleaveChunkVertices(const std::vector<ChunkVertex>& vertices)
+{
+    ChunkVertexArrays arrays;
+    const size_t vertCount = vertices.size();
+
+    // === Деинтерливинг: разделение атрибутов для Axmol API ===
+    arrays.positions.resize(vertCount * 3);      ///< Массив позиций: [x0,y0,z0, x1,y1,z1, ...]
+    arrays.normals.resize(vertCount * 3, 0.0f);  ///< Заглушка нормалей (для UNLIT не используется)
+    arrays.uvs.resize(vertCount * 2);            ///< Массив UV: [u0,v0, u1,v1, ...]
+
+    for (size_t i = 0; i < vertCount; ++i)
+    {
+        arrays.positions[i * 3 + 0] = vertices[i].x;
+        arrays.positions[i * 3 + 1] = vertices[i].y;
+        arrays.positions[i * 3 + 2] = vertices[i].z;
+
+        arrays.normals[i * 3 + 1] = 1.0f;  ///< Заглушка: нормаль "вверх" (не влияет на UNLIT-шейдер)
+
+        arrays.uvs[i * 2 + 0] = vertices[i].u;
+        arrays.uvs[i * 2 + 1] = vertices[i].v;
+    }
+
+    return arrays;
+}
+
 /**
  * @brief Учебная перегрузка с разделением атрибутов перед созданием ax::Mesh.
  *
@@ -61,28 +86,11 @@ ax::Mesh* createMesh(const std::vector<ChunkVertex>& vertices,
     if (vertices.empty() || indices.empty())
         return nullptr;  ///< Пустые данные — меш не создаётся
 
-    const size_t vertCount = vertices.size();
-
-    // === Деинтерливинг: разделение атрибутов для Axmol API ===
-    std::vector<float> positions(vertCount * 3);      ///< Массив позиций: [x0,y0,z0, x1,y1,z1, ...]
-    std::vector<float> normals(vertCount * 3, 0.0f);  ///< Заглушка нормалей (для UNLIT не используется)
-    std::vector<float> uvs(vertCount * 2);            ///< Массив UV: [u0,v0, u1,v1, ...]
-
-    for (size_t i = 0; i < vertCount; ++i)
-    {
-        positions[i * 3 + 0] = vertices[i].x;
-        positions[i * 3 + 1] = vertices[i].y;
-        positions[i * 3 + 2] = vertices[i].z;
-
-        normals[i * 3 + 1] = 1.0f;  ///< Заглушка: нормаль "вверх" (не влияет на UNLIT-шейдер)
-
-        uvs[i * 2 + 0] = vertices[i].u;
-        uvs[i * 2 + 1] = vertices[i].v;
-    }
+    const auto arrays = deinterleaveChunkVertices(vertices);
 
     // === Сборка меша через Axmol API ===
     // Движок автоматически: создаёт буферы, считает AABB, оптимизирует данные
-    auto* mesh = ax::Mesh::create(positions, normals, uvs, indices);
+    auto* mesh = ax::Mesh::create(arrays.positions, arrays.normals, arrays.uvs, indices);
 
     if (mesh && texture)
     {

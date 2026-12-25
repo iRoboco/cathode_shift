@@ -39,6 +39,14 @@ struct ChunkInterleavedVertices
     }
 };
 
+/// @brief Раздельные атрибуты учебного пути Mesh::create.
+struct ChunkVertexArrays
+{
+    std::vector<float> positions, normals, uvs;
+};
+
+ChunkVertexArrays deinterleaveChunkVertices(const std::vector<ChunkVertex>& vertices);
+
 /// @brief UV тайла в атласе и индекс тайла для грани блока.
 std::array<float, 4> calculateTileUV(uint16_t tileIndex, int atlasSize = 4);
 std::array<float, 4> calculateBlockUV(uint16_t blockId, int atlasSize = 4);
