@@ -295,6 +295,18 @@ public:
 
     /// @brief Обработчик движения мыши (поворот камеры)
     void onMouseMove(ax::Event* event);
+    /// @brief Реакция на смену фокуса окна.
+    ///
+    /// Пока окно не в фокусе, движение мыши игнорируется, а точка отсчёта координат курсора
+    /// сбрасывается: GLFW при потере/возврате фокуса сам переключает режим курсора
+    /// (GLFW_CURSOR_DISABLED ↔ NORMAL) и центрирует указатель, из-за чего «виртуальные»
+    /// координаты курсора скачком смещаются на сотни пикселей. Разность с прежней позицией
+    /// давала резкий скачок обзора (pitch упирался в clamp и камера смотрела строго вверх).
+    /// @param focused true — окно получило фокус, false — потеряло
+    void onWindowFocusChanged(bool focused);
+
+    /// @brief Снятие всех зарегистрированных listener'ов (мышь, клавиатура, события окна).
+    void removeEventListeners();
 
     /// @brief Обработчик нажатия клавиши (установка флага _key*)
     void onKeyPressed(ax::EventKeyboard::KeyCode code, ax::Event* event);
@@ -365,6 +377,7 @@ private:
     bool _isLeftMousePressed = false;           ///< Флаг: зажата ли ЛКМ (для look в freeFlight)
     ax::Vec2 _lastMousePos   = ax::Vec2::ZERO;  ///< Позиция курсора для расчёта дельты
     bool _firstMouseMove     = true;            ///< Пропустить первый ивент после захвата курсора
+    bool _windowFocused = true;  ///< Окно в фокусе; вне фокуса координаты курсора GLFW недостоверны
     /// @}
 
     /// @name Флаги клавиш (WASD + пробел)
@@ -427,7 +440,9 @@ private:
 
     ax::EventListenerMouse* _mouseListener       = nullptr;  ///< Listener мыши (scene graph priority)
     ax::EventListenerKeyboard* _keyboardListener = nullptr;  ///< Listener клавиатуры (fixed priority = 10)
-    ///< ⚠️ keyboardListener требует явного снятия в onExit()/деструкторе!
+    ax::EventListenerCustom* _focusListener     = nullptr;  ///< Событие окна: получен фокус
+    ax::EventListenerCustom* _unfocusListener   = nullptr;  ///< Событие окна: фокус потерян
+    ax::EventListenerCustom* _resizeListener    = nullptr;  ///< Событие окна: изменён размер (сброс точки отсчёта)    ///< ⚠️ keyboardListener требует явного снятия в onExit()/деструкторе!
 
     /// @} // конец группы "Event listeners"
 

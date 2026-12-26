@@ -20,14 +20,37 @@ FirstPersonController::~FirstPersonController()
 {
     // Явное снятие listener'ов в деструкторе — защита от
     // dangling callback, если onExit не был вызван
-    if (_eventDispatcher)
+    removeEventListeners();
+}
+
+void FirstPersonController::removeEventListeners()
+{
+    if (!_eventDispatcher)
+        return;
+    if (_keyboardListener)
     {
-        if (_keyboardListener)
-            _eventDispatcher->removeEventListener(_keyboardListener);
-        if (_mouseListener)
-            _eventDispatcher->removeEventListener(_mouseListener);
+        _eventDispatcher->removeEventListener(_keyboardListener);
         _keyboardListener = nullptr;
-        _mouseListener    = nullptr;
+    }
+    if (_mouseListener)
+    {
+        _eventDispatcher->removeEventListener(_mouseListener);
+        _mouseListener = nullptr;
+    }
+    if (_focusListener)
+    {
+        _eventDispatcher->removeEventListener(_focusListener);
+        _focusListener = nullptr;
+    }
+    if (_unfocusListener)
+    {
+        _eventDispatcher->removeEventListener(_unfocusListener);
+        _unfocusListener = nullptr;
+    }
+    if (_resizeListener)
+    {
+        _eventDispatcher->removeEventListener(_resizeListener);
+        _resizeListener = nullptr;
     }
 }
 
@@ -189,19 +212,7 @@ void FirstPersonController::onExit()
     // Keyboard listener зарегистрирован с Fixed Priority (не привязан к scene graph).
     // При удалении ноды из сцены, Axmol НЕ снимает его автоматически.
     // Безопасное снятие Fixed-priority listener
-    if (_eventDispatcher)
-    {
-        if (_keyboardListener)
-        {
-            _eventDispatcher->removeEventListener(_keyboardListener);
-            _keyboardListener = nullptr;
-        }
-        if (_mouseListener)
-        {
-            _eventDispatcher->removeEventListener(_mouseListener);
-            _mouseListener = nullptr;
-        }
-    }
+    removeEventListeners();
     ax::Node::onExit();
 }
 
@@ -439,11 +450,43 @@ void FirstPersonController::setupEventListeners()
     _keyboardListener->onKeyPressed  = [this](auto code, auto* event) { onKeyPressed(code, event); };
     _keyboardListener->onKeyReleased = [this](auto code, auto* event) { onKeyReleased(code, event); };
     _eventDispatcher->addEventListenerWithFixedPriority(_keyboardListener, 10);
+#if defined(GLFW_VERSION_MAJOR)
+    // Курсор захвачен (GLFW_CURSOR_DISABLED), и координаты мыши приходят из виртуального
+    // курсора GLFW. На смене фокуса окна GLFW сам переключает режим курсора и центрирует
+    // указатель — точка отсчёта смещается на сотни пикселей, и разность с _lastMousePos
+    // давала резкий скачок обзора вверх. Поэтому смена фокуса/размера окна лишь сбрасывает
+    // точку отсчёта, а вне фокуса движение мыши игнорируется.
+    _focusListener = _eventDispatcher->addCustomEventListener(
+        ax::RenderViewImpl::EVENT_WINDOW_FOCUSED, [this](ax::EventCustom*) { onWindowFocusChanged(true); });
+    _unfocusListener = _eventDispatcher->addCustomEventListener(
+        ax::RenderViewImpl::EVENT_WINDOW_UNFOCUSED, [this](ax::EventCustom*) { onWindowFocusChanged(false); });
+    _resizeListener = _eventDispatcher->addCustomEventListener(
+        ax::RenderViewImpl::EVENT_WINDOW_RESIZED, [this](ax::EventCustom*) { _firstMouseMove = true; });
+#endif
+}
+
+void FirstPersonController::onWindowFocusChanged(bool focused)
+{
+    _windowFocused = focused;
+    // Смена фокуса меняет систему координат курсора (GLFW переключает режим захвата и
+    // центрирует указатель): следующий ивент движения только переустанавливает точку отсчёта.
+    _firstMouseMove = true;
+    if (!focused)
+    {
+        // Клавиши, отпущенные в другом окне, иначе «залипают» до следующего нажатия.
+        _isLeftMousePressed = false;
+        _keyW = _keyA = _keyS = _keyD = _keySpace = false;
+    }
 }
 
 void FirstPersonController::onMouseMove(ax::Event* event)
 {
     if (!_enabled || !_camera)
+        return;
+
+    // Вне фокуса координаты курсора GLFW недостоверны (виртуальный курсор + смена режима
+    // захвата окном) — движение мыши в этот момент игнорируем до возврата фокуса.
+    if (!_windowFocused)
         return;
     auto* e = static_cast<ax::EventMouse*>(event);
 
@@ -464,6 +507,17 @@ void FirstPersonController::onMouseMove(ax::Event* event)
 
     float deltaX = currentX - _lastMousePos.x;
     float deltaY = currentY - _lastMousePos.y;
+
+    // Страховка от «телепорта» курсора (возврат из полноэкранного режима, смена DPI/масштаба,
+    // перетаскивание окна и т.п.): одно событие не может сдвинуть указатель больше чем на
+    // четверть экрана — такое событие только переустанавливает точку отсчёта, без поворота.
+    const ax::Size visibleSize = ax::Director::getInstance()->getVisibleSize();
+    const float maxStep        = std::max(visibleSize.width, visibleSize.height) * 0.25f;
+    if (std::fabs(deltaX) > maxStep || std::fabs(deltaY) > maxStep)
+    {
+        _lastMousePos.set(currentX, currentY);
+        return;
+    }
 
     // Обновляем последнюю позицию курсора
     _lastMousePos.set(currentX, currentY);
