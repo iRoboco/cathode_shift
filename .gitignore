@@ -233,3 +233,9 @@ tests/*-tests/build_*
 
 .gitee
 release_note_draft.txt
+
+# Local tooling side files (Axmol Hub / agent session state), not part of the project
+/.agents/
+/.hub/
+/.axmol-hub.*
+/run.bat.txt
