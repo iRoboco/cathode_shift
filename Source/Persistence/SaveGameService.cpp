@@ -42,3 +42,16 @@ bool SaveGameService::hasSave()
 {
     return savefiles::exists(savePath());
 }
+
+std::string SaveGameService::readSavedWorldId()
+{
+    std::string contents;
+    bool fromBackup = false;
+    // readValid сам проверяет основной файл и резервную копию (валидатор — decodeSaveData).
+    if (!savefiles::readValid(savePath(), contents, validSave, fromBackup))
+        return {};
+    SaveData data;
+    if (!decodeSaveData(contents, data))
+        return {};
+    return data.worldId;
+}

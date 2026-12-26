@@ -18,6 +18,7 @@
 #include "ChunkManager.h"
 #include "WorldConfig.h"
 #include <memory>
+#include <string>
 
 class MainMenuScene : public ax::Scene
 {
@@ -60,6 +61,7 @@ private:
     worldcfg::WorldCatalog _worldCatalog;                ///< Миры из Content/config/worlds.json
     std::unique_ptr<worldcfg::WorldDef> _fallbackWorld;  ///< Аварийный classic, если конфиг не загружен
     const worldcfg::WorldDef* _world = nullptr;          ///< Мир превью (не владеем)
+    std::string _selectedWorldId;                        ///< Мир для «Новой игры» (выбор из меню)
     ChunkManager _chunkMgr;
 
     // === Занавес первичной загрузки ===

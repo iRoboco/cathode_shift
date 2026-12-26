@@ -10,6 +10,9 @@ struct SaveData
     std::vector<WorldEditRecord> edits;
     // Углы камеры в градусах, как в контроллере Axmol.
     float playerPitch = 0, playerYaw = 0;
+    // id мира из Content/config/worlds.json (версия формата 4).
+    // Пустая строка — сейв старого формата (до выбора миров).
+    std::string worldId;
 };
 
 std::string encodeSaveData(const SaveData& data);

@@ -77,3 +77,30 @@ TEST_CASE("Сохранение: направление взгляда и сов
     CHECK(loaded.playerYaw == 0);
     CHECK_FALSE(decodeSaveData(R"({"version":3,"playerX":1,"playerY":2,"playerZ":3,"playerPitch":"bad","playerYaw":0,"edits":[]})", loaded));
 }
+
+TEST_CASE("Сохранение: id мира в версии 4 и совместимость со старыми сейвами")
+{
+    SaveData data;
+    data.playerX = 5.0f;
+    data.worldId = "overworld";
+    SaveData loaded;
+    REQUIRE(decodeSaveData(encodeSaveData(data), loaded));
+    CHECK(loaded.worldId == "overworld");
+    CHECK(loaded.playerX == 5.0f);
+
+    // Сейв версии 3 (без worldId) читается, мир пустой → выбирается по умолчанию.
+    REQUIRE(decodeSaveData(R"({"version":3,"playerX":1,"playerY":2,"playerZ":3,"playerPitch":0,"playerYaw":0,"edits":[]})", loaded));
+    CHECK(loaded.worldId.empty());
+
+    // Версия 4 без обязательного поля worldId или с неверным типом отклоняется целиком.
+    CHECK_FALSE(decodeSaveData(R"({"version":4,"playerX":1,"playerY":2,"playerZ":3,"playerPitch":0,"playerYaw":0,"edits":[]})", loaded));
+    CHECK_FALSE(decodeSaveData(R"({"version":4,"worldId":42,"playerX":1,"playerY":2,"playerZ":3,"playerPitch":0,"playerYaw":0,"edits":[]})", loaded));
+    REQUIRE(decodeSaveData(R"({"version":4,"worldId":"classic","playerX":1,"playerY":2,"playerZ":3,"playerPitch":0,"playerYaw":0,"edits":[]})", loaded));
+    CHECK(loaded.worldId == "classic");
+
+    // Круговорот: пустой id мира тоже кодируется и читается обратно (сейв без мира).
+    SaveData noWorld;
+    SaveData back;
+    REQUIRE(decodeSaveData(encodeSaveData(noWorld), back));
+    CHECK(back.worldId.empty());
+}

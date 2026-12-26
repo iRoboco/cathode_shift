@@ -422,6 +422,29 @@ TEST_CASE("WorldGenerator: генерация по мирам, снег, озё�
     }
 }
 
+TEST_CASE("WorldGenerator: overworld spawn above sea level")
+{
+    const auto catalog = loadCatalog();
+    const auto* ow     = catalog.byId("overworld");
+    REQUIRE(ow);
+    const float spawnY  = worldgen::spawnHeight(*ow);
+    const int surf      = worldgen::surfaceHeight(*ow, ow->spawnX, ow->spawnZ);
+    const int surfX1000 = worldgen::surfaceHeight(*ow, 1000.0, 0.0);
+    const int surfX1500 = worldgen::surfaceHeight(*ow, 1500.0, 0.0);
+    MESSAGE("overworld spawnY=", spawnY, " surface(0,0)=", surf, " surface(1000,0)=", surfX1000,
+            " surface(1500,0)=", surfX1500, " seaLevel=", ow->seaLevel);
+    // Центральные горы (r < 1000): поверхность выше уровня моря, спавн — над рельефом.
+    CHECK(surf > ow->seaLevel);
+    CHECK(surf > 50);
+    CHECK(spawnY >= static_cast<float>(surf) + 2.0f);
+    // Под ногами спавна твёрдый блок (не вода и не воздух).
+    ChunkData c({0, 0, 0});
+    worldgen::generate(c, *ow);
+    const int sy = static_cast<int>(std::floor(spawnY)) - 1;
+    CHECK(c.getBlock(0, sy, 0) != BLOCK_AIR);
+    CHECK(c.getBlock(0, sy, 0) != BLOCK_WATER);
+}
+
 TEST_CASE("WorldConfig: защита от некорректного JSON")
 {
     // Более 16 регионов: лишние отбрасываются, переполнения стека нет.

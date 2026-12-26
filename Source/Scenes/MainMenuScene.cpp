@@ -26,6 +26,9 @@ constexpr const char* kKeyTilePixelate   = "settings.tilePixelate";
 constexpr const char* kKeyTilePixelRes   = "settings.tilePixelRes";
 /// @}
 
+/// @brief id мира для «Новой игры» (UserDefault) — общий ключ с GameScene.
+constexpr const char* kKeyActiveWorld = "worlds.activeWorldId";
+
 /// @brief Длительность растворения занавеса, скрывающего сборку мира (сек).
 constexpr float kRevealDuration = 0.8f;
 }  // namespace
@@ -166,6 +169,16 @@ void MainMenuScene::setupChunkManager()
             _fallbackWorld = std::make_unique<worldcfg::WorldDef>(worldcfg::classicWorldDef());
             _world         = _fallbackWorld.get();
         }
+    }
+
+    // Мир для «Новой игры»: последний выбор игрока (UserDefault) → activeWorld из JSON
+    // → classic. Превью выше всегда показывает classic и от выбора не зависит.
+    {
+        auto* ud                     = UserDefault::getInstance();
+        const std::string lastWorld = std::string(ud->getStringForKey(kKeyActiveWorld, ""));
+        _selectedWorldId             = _worldCatalog.byId(lastWorld) ? lastWorld : _worldCatalog.activeId();
+        if (_selectedWorldId.empty())
+            _selectedWorldId = "classic";
     }
     cfg.world.biomes   = _world->biomes;
     cfg.world.seaLevel = _world->seaLevel;
@@ -382,8 +395,31 @@ void MainMenuScene::onDrawMenu()
     ImGui::Dummy(ImVec2(0.0f, 22.0f));
 
     ImGui::PushFont(nullptr, 22.0f);
+
+    // --- Выбор мира для новой игры (список миров из Content/config/worlds.json) ---
+    if (!_worldCatalog.worlds().empty())
+    {
+        ImGui::PushFont(nullptr, 18.0f);
+        ui_theme::textCentered("Мир для новой игры");
+        ImGui::PopFont();
+        for (const auto& w : _worldCatalog.worlds())
+        {
+            const bool selected = (w->id == _selectedWorldId);
+            if (ImGui::RadioButton(w->name.c_str(), selected))
+                _selectedWorldId = w->id;
+        }
+        ImGui::Dummy(ImVec2(0.0f, 10.0f));
+    }
+
     if (ui_theme::menuButton("Новая игра"))
+    {
+        // Выбранный мир запоминается: GameScene::initWithWorldId("") берёт его
+        // из UserDefault (приоритет после worldId из сейва).
+        auto* ud = UserDefault::getInstance();
+        ud->setStringForKey(kKeyActiveWorld, _selectedWorldId);
+        ud->flush();
         SceneManager::startNewGame();
+    }
 
     // «Продолжить» доступно только при наличии сохранения.
     const bool hasSave = SaveGameService::hasSave();

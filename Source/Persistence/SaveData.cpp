@@ -9,7 +9,8 @@ std::string encodeSaveData(const SaveData& data)
     rapidjson::StringBuffer buffer;
     rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
     writer.StartObject();
-    writer.Key("version"); writer.Int(3);
+    writer.Key("version"); writer.Int(4);
+    writer.Key("worldId"); writer.String(data.worldId.c_str(), static_cast<rapidjson::SizeType>(data.worldId.size()));
     writer.Key("playerX"); writer.Double(data.playerX);
     writer.Key("playerY"); writer.Double(data.playerY);
     writer.Key("playerZ"); writer.Double(data.playerZ);
@@ -42,7 +43,7 @@ bool decodeSaveData(const std::string& json, SaveData& data)
     if (doc.HasParseError() || !doc.IsObject() || !doc.HasMember("version") || !doc["version"].IsInt())
         return false;
     const int version = doc["version"].GetInt();
-    if (version != 1 && version != 2 && version != 3)
+    if (version != 1 && version != 2 && version != 3 && version != 4)
         return false;
 
     SaveData parsed;
@@ -55,6 +56,14 @@ bool decodeSaveData(const std::string& json, SaveData& data)
     if (!readFloat("playerX", parsed.playerX) || !readFloat("playerY", parsed.playerY) ||
         !readFloat("playerZ", parsed.playerZ))
         return false;
+
+    // Версия 4: id мира, в котором сделан сейв (обязателен).
+    if (version >= 4)
+    {
+        if (!doc.HasMember("worldId") || !doc["worldId"].IsString())
+            return false;
+        parsed.worldId = doc["worldId"].GetString();
+    }
 
     // Старые сохранения открываются с направлением по умолчанию.
     if (version >= 3 && (!readFloat("playerPitch", parsed.playerPitch) || !readFloat("playerYaw", parsed.playerYaw)))

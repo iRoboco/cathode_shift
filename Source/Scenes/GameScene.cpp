@@ -49,8 +49,11 @@ ax::Scene* GameScene::create()
 // =========================================================================
 GameScene* GameScene::createFromSave()
 {
-    auto* ret = new (std::nothrow) GameScene();
-    if (ret && ret->init())
+    // worldId из сейва читаем ДО создания сцены, чтобы мир сразу поднялся
+    // с правильным сидом/профилем/регионами (иначе его пришлось бы пересоздавать).
+    const std::string savedWorld = SaveGameService::readSavedWorldId();
+    auto* ret                    = new (std::nothrow) GameScene();
+    if (ret && ret->initWithWorldId(savedWorld))
     {
         ret->autorelease();
         // Применяем сохранённые данные поверх инициализированного мира.
@@ -66,6 +69,7 @@ bool GameScene::saveProgress() const
 {
     const ax::Vec3 pos = getPlayerPosition();
     SaveData data{pos.x, pos.y, pos.z, _chunkMgr.getWorldEdits()};
+    data.worldId = _worldId;
     if (_playerController)
     {
         const auto angles = _playerController->getLookAngles();
@@ -78,7 +82,19 @@ bool GameScene::saveProgress() const
 bool GameScene::loadProgress()
 {
     SaveData data;
-    if (!SaveGameService::loadGame(data) || !_chunkMgr.restoreWorldEdits(data.edits))
+    if (!SaveGameService::loadGame(data))
+        return false;
+
+    // Сейв от другого мира (мир удалили из конфига или сцена поднята с фолбэком):
+    // позиция и правки принадлежат другой местности — сейв не применяем совсем,
+    // игрок остаётся на спавне активного мира.
+    if (!data.worldId.empty() && data.worldId != _worldId)
+    {
+        AXLOGW("GameScene: сейв из мира '{}', активен '{}' — загрузка отменена", data.worldId, _worldId);
+        return false;
+    }
+
+    if (!_chunkMgr.restoreWorldEdits(data.edits))
         return false;
 
     setPlayerPosition({data.playerX, data.playerY, data.playerZ});
@@ -520,6 +536,27 @@ void GameScene::setPlayerPosition(const ax::Vec3& pos)
         _playerController->setInitialPosition(pos);
     // Принудительно пересчитать видимые чанки вокруг новой позиции.
     _chunkMgr.forceUpdate();
+}
+
+// =========================================================================
+//  switchWorld — переход между мирами конфига (полный перезапуск сцены)
+// =========================================================================
+bool GameScene::switchWorld(const std::string& worldId)
+{
+    if (worldId.empty() || worldId == _worldId || !_worldCatalog.setActive(worldId))
+        return false;
+
+    // Запоминаем выбор: новая сцена (и следующая «Новая игра») откроет этот мир.
+    auto* ud = ax::UserDefault::getInstance();
+    ud->setStringForKey(kKeyActiveWorld, worldId);
+    ud->flush();
+
+    AXLOGI("GameScene: переход в мир '{}'", worldId);
+    // Полный перезапуск сцены: деструктор остановит воркеры чанк-менеджера, а новая
+    // сцена поднимется уже с сидом, профилем террейна и регионами нового мира.
+    // Игрок появляется на спавне нового мира (файл сохранения не трогаем).
+    ax::Director::getInstance()->replaceScene(GameScene::create());
+    return true;
 }
 
 // =========================================================================
