@@ -25,6 +25,19 @@ if(NOT _is_axmol_embed)
   endif()
 endif()
 
+if(_AX_USE_PREBUILT)
+  # Prebuilt engine: AX_USE_GL / AX_GLES_PROFILE / AX_USE_METAL normally arrive from the engine cache
+  # through load_cache() inside ax_link_cxx_prebuilt() (AXLinkHelpers.cmake), but that one runs in
+  # AXGameFinalSetup, i.e. after ax_setup_app_config() has already created the shader compile
+  # commands. Without those variables ax_target_compile_shaders() cannot pick --lang for axslcc
+  # ("Shader language is not specified"), so load the prebuilt cache here, before any shader target.
+  # AXSLCC_OUT_DIR belongs to this project, keep it across the load (the engine cache has its own).
+  set(_AXSLCC_OUT_DIR_APP "${AXSLCC_OUT_DIR}")
+  load_cache("${_AX_ROOT}/${AX_PREBUILT_DIR}" INCLUDE_INTERNALS _NUGET_PACKAGE_DIR EXCLUDE thirdparty_LIB_DEPENDS CMAKE_CXX_FLAGS_DEBUG CMAKE_C_FLAGS_DEBUG)
+  set(AXSLCC_OUT_DIR "${_AXSLCC_OUT_DIR_APP}" CACHE STRING "" FORCE)
+  unset(_AXSLCC_OUT_DIR_APP)
+endif()
+
 if(NOT _AX_USE_PREBUILT)
   add_subdirectory(${_AX_ROOT}/core ${ENGINE_BINARY_PATH}/axmol/core)
 endif()

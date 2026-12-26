@@ -20,6 +20,12 @@ if(_AX_USE_PREBUILT) # support windows and linux
 
   include(AXLinkHelpers)
   ax_link_cxx_prebuilt(${APP_NAME} ${_AX_ROOT} ${AX_PREBUILT_DIR})
+
+  # The engine's prebuilt CMakeCache.txt stores CMAKE_BUILD_TYPE=Release, and load_cache() copies it
+  # into this project's cache, where a multi-config generator never sets it. AxmolHub's artifact
+  # locator rejects a build directory whose CMAKE_BUILD_TYPE differs from the project configuration,
+  # so drop it once the prebuilt settings have been imported.
+  unset(CMAKE_BUILD_TYPE CACHE)
 endif()
 
 ax_setup_app_props(${APP_NAME})
