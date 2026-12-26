@@ -24,6 +24,15 @@ public:
     bool init() override;
     ~MainMenuScene() override;
 
+    /// @brief Готово ли 3D-превью целиком: мир собран и показан без «стенок» и обрывков.
+    /// @note Используется заставкой: она держится, пока превью не станет готовым.
+    bool isWorldReady() const { return _chunkMgr.isViewReady(_worldCenter); }
+
+    /// @brief Прогрев сцены до её показа: крутит только стриминг чанков и занавес.
+    /// @details Заставка создаёт меню заранее и тикает этот метод, пока сама на экране,
+    ///          чтобы к переходу мир превью был уже собран (ChunkManager::isViewReady()).
+    void prewarm(float dt);
+
 protected:
     void onEnter() override;
     void onExit() override;

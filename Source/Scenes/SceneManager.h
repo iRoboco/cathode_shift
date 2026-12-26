@@ -15,6 +15,8 @@
 
 #include "axmol.h"
 
+class MainMenuScene;
+
 class SceneManager
 {
 public:
@@ -22,7 +24,9 @@ public:
     static void goToSplash();
 
     /// @brief Главное меню с живым 3D-превью.
-    static void goToMainMenu();
+    /// @param prewarmed Заранее созданная и прогретая сцена меню (её передаёт заставка,
+    ///                  пока мир превью собирался в фоне). nullptr — создать сцену как обычно.
+    static void goToMainMenu(MainMenuScene* prewarmed = nullptr);
 
     /// @brief Новая игра (свежий мир, спавн по умолчанию).
     static void startNewGame();

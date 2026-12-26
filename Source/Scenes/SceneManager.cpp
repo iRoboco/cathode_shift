@@ -12,9 +12,11 @@ void SceneManager::goToSplash()
     Director::getInstance()->replaceScene(SplashScene::create());
 }
 
-void SceneManager::goToMainMenu()
+void SceneManager::goToMainMenu(MainMenuScene* prewarmed)
 {
-    auto* scene = MainMenuScene::create();
+    // Заставка передаёт уже созданное и прогретое меню: его мир превью собран целиком,
+    // поэтому переход сразу показывает готовую картинку без загрузочного занавеса.
+    auto* scene = prewarmed ? prewarmed : MainMenuScene::create();
     Director::getInstance()->replaceScene(TransitionFade::create(kTransitionTime, scene));
 }
 
