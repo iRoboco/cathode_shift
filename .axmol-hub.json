@@ -1,0 +1,10 @@
+{
+  "engine": "axmol",
+  "version": "2.11.3",
+  "channel": "local",
+  "platform": "windows-x64",
+  "configuration": "Debug",
+  "projectType": "cpp",
+  "advancedBuildEnabled": false,
+  "additionalBuildParameters": ""
+}
