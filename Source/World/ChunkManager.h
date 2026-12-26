@@ -354,6 +354,20 @@ public:
     bool isChunkActive(const ChunkKey& key) const;
 
     /**
+     * @brief Готова ли видимая область целиком — можно показывать мир игроку.
+     *
+     * Возвращает true, когда всё видимое вокруг точки уже собрано: все чанки в радиусе
+     * видимости (кроме последнего кольца, полностью скрытого туманом) сгенерированы,
+     * их соседи на месте, а меши построены и применены к сцене.
+     * До этого момента мир лучше не показывать: у чанка без соседей меш содержал бы
+     * торцевые «стенки» на границе, а сами чанки появлялись бы по одному.
+     *
+     * @param playerWorldPos Точка наблюдения (центр стриминга) в мировых координатах
+     * @note Только главный поток.
+     */
+    bool isViewReady(const ax::Vec3& playerWorldPos) const;
+
+    /**
      * @brief Получение типа блока по мировым координатам
      *
      * @par Механизм:
@@ -431,6 +445,9 @@ private:
     // Ноды принадлежат сцене после уведомления через коллбеки.
     void clearChunkVisuals(const ChunkKey& key, ChunkEntry& entry);
     void notifyChunkVisuals(const ChunkKey& key, const ChunkEntry& entry, bool notifyEmptyTerrain = false);
+    /// @brief Все соседи по X/Z, попадающие в радиус видимости, уже сгенерированы.
+    /// Соседи вне радиуса не появятся никогда — их сторону считаем воздухом (торец мира скрыт туманом).
+    bool neighboursReadyForMesh(const ChunkKey& key) const;
     const ChunkData* activeNeighbor(const ChunkKey& key, int dx, int dz) const;
     ax::Node* buildChunkVisualNode(const ChunkKey& key, ChunkData& data);
     ax::Node* buildWaterVisualNode(const ChunkKey& key, ChunkData& data);

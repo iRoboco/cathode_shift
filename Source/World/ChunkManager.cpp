@@ -341,6 +341,25 @@ const ChunkData* ChunkManager::activeNeighbor(const ChunkKey& key, int dx, int d
     return entry ? entry->chunkData.get() : nullptr;
 }
 
+// Соседи, попадающие в радиус видимости, должны быть сгенерированы до сборки меша:
+// тогда меш строится один раз и сразу без торцевых «стенок» на границах чанка
+// (иначе пришлось бы пересобирать его на приход каждого соседа — это и видно
+// как «стенки» и артефакты стыков в первые секунды после старта).
+// Сосед вне радиуса видимости не появится никогда — его сторону считаем воздухом:
+// торец мира полностью скрыт туманом (fogOpacity == 0 уже на границе радиуса).
+bool ChunkManager::neighboursReadyForMesh(const ChunkKey& key) const
+{
+    for (const auto& neighborKey : chunk_streaming::horizontalNeighbors(key))
+    {
+        if (chunk_streaming::distance(neighborKey, _lastPlayerChunk) > _cfg.streaming.renderDistance)
+            continue;
+        const auto* neighbor = _store.findActive(neighborKey);
+        if (!neighbor || !neighbor->chunkData)
+            return false;
+    }
+    return true;
+}
+
 ax::Node* ChunkManager::buildChunkVisualNode(const ChunkKey& key, ChunkData& data)
 {
     return chunkvisual::createTerrainNode(key, data, activeNeighbor(key, -1, 0), activeNeighbor(key, 1, 0),
@@ -550,19 +569,19 @@ void ChunkManager::processReadyChunks(bool force)
             it->second.visualNode = nullptr;
             it->second.waterNode  = nullptr;
             _streamer.finishGeneration(key);
-            // Не вышло поставить (лимит в полёте) — dirty повторит попытку из processDirtyChunks().
-            it->second.dirty = !scheduleMeshJob(key, it->second);
+            // Меш ставит processDirtyChunks(), причём только когда соседи уже сгенерированы:
+            // без них в меше появились бы торцевые «стенки» на границах чанка, которые
+            // потом пришлось бы снимать пересборкой (видимые артефакты стыков).
+            it->second.dirty = true;
             _store.markNeighborsDirty(key);
             ++processed;
             continue;
         }
-        ax::Node* chunkNode   = buildChunkVisualNode(key, *it->second.chunkData);
-        it->second.visualNode = chunkNode;
-        it->second.waterNode  = buildWaterVisualNode(key, *it->second.chunkData);
-        it->second.status     = ChunkStatus::Active;
-        it->second.dirty      = false;
+        // Синхронный путь: данные доступны сразу, а меш строится по готовым соседям
+        // в processDirtyChunks() — иначе на старте видны стенки недогруженных границ.
+        it->second.status = ChunkStatus::Active;
         _streamer.finishGeneration(key);
-        notifyChunkVisuals(key, it->second, true);
+        it->second.dirty = true;
         _store.markNeighborsDirty(key);
         ++processed;
     }
@@ -577,18 +596,11 @@ void ChunkManager::processDirtyChunks()
     if (_paused)
         return;
 
-    // Откладываем перестройку, пока хоть один сосед по X/Z ещё стоит в очереди
-    // генерации (ChunkStreamer). Иначе чанк перестраивался бы заново на приход
-    // КАЖДОГО из 4 соседей по отдельности (до 4 полных ребилдов вместо одного).
-    // Дождавшись, пока соседи «осядут», схлопываем это в единственную перестройку.
-    // Сосед вне радиуса видимости в набор не попадает — его ждать не будем, и
-    // пограничная «стена» в сторону незагруженной области останется (это корректно).
-    auto neighborsPending = [&](const ChunkKey& k) {
-        for (const auto& nk : chunk_streaming::horizontalNeighbors(k))
-            if (_streamer.pending(nk))
-                return true;
-        return false;
-    };
+    // Меш строится один раз и только по «осевшим» соседям по X/Z: у чанка без соседа
+    // меш получил бы торцевые «стенки» на границе (их видно на старте/в превью), а затем
+    // пересобирался бы на приход каждого соседа по отдельности. Сосед вне радиуса
+    // видимости не появится никогда — его сторону считаем воздухом: торец мира
+    // полностью скрыт туманом (fogOpacity == 0 уже на границе радиуса видимости).
 
     if (_cfg.streaming.asyncMeshing)
     {
@@ -598,7 +610,7 @@ void ChunkManager::processDirtyChunks()
         for (auto& [key, entry] : _store.entries())
         {
             if (!entry.dirty || entry.status != ChunkStatus::Active || !entry.chunkData || entry.meshJob ||
-                neighborsPending(key))
+                !neighboursReadyForMesh(key))
                 continue;
             if (entry.chunkData->isAllAir())
             {
@@ -627,7 +639,7 @@ void ChunkManager::processDirtyChunks()
     std::vector<ChunkKey> dirtyKeys;
     for (auto& [key, entry] : _store.entries())
     {
-        if (entry.dirty && entry.status == ChunkStatus::Active && entry.chunkData && !neighborsPending(key))
+        if (entry.dirty && entry.status == ChunkStatus::Active && entry.chunkData && neighboursReadyForMesh(key))
         {
             dirtyKeys.push_back(key);
             if (static_cast<int>(dirtyKeys.size()) >= _cfg.streaming.maxDirtyRebuildsPerFrame)
@@ -728,6 +740,39 @@ bool ChunkManager::isChunkActive(const ChunkKey& key) const
 {
     auto it = _store.entries().find(key);
     return it != _store.entries().end() && it->second.status == ChunkStatus::Active;
+}
+
+bool ChunkManager::isViewReady(const ax::Vec3& playerWorldPos) const
+{
+    if (!_initialized || _paused)
+        return false;
+
+    const ChunkKey center = worldToChunk(playerWorldPos);
+    // Последнее кольцо радиуса видимости полностью скрыто туманом (fogOpacity == 0 уже на
+    // границе радиуса), поэтому его готовности ждать не нужно: всё, что видно, уже собрано.
+    const int radius      = std::max(1, _cfg.streaming.renderDistance - 1);
+    bool ready            = true;
+
+    chunk_streaming::forEachVisible(center, radius, [&](const ChunkKey& key, int) {
+        if (!ready)
+            return;
+        auto it = _store.entries().find(key);
+        if (it == _store.entries().end())
+        {
+            ready = false;
+            return;
+        }
+        const ChunkEntry& entry = it->second;
+        if (entry.status != ChunkStatus::Active || !entry.chunkData || entry.dirty || entry.meshJob)
+        {
+            ready = false;
+            return;
+        }
+        // Чанк без геометрии допустим только если он целиком воздух (иначе меш ещё не применён).
+        if (!entry.visualNode && !entry.waterNode && !entry.chunkData->isAllAir())
+            ready = false;
+    });
+    return ready;
 }
 
 // =========================================================================

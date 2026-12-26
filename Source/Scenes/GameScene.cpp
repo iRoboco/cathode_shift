@@ -21,6 +21,9 @@ constexpr const char* kKeyPixelArtAA     = "settings.pixelArtAA";
 constexpr const char* kKeyTilePixelate   = "settings.tilePixelate";
 constexpr const char* kKeyTilePixelRes   = "settings.tilePixelRes";
 /// @}
+
+/// @brief Длительность растворения занавеса первичной загрузки мира (сек).
+constexpr float kRevealDuration = 0.8f;
 }  // namespace
 
 // =========================================================================
@@ -133,14 +136,19 @@ bool GameScene::init()
     ChunkManager::Config cfg;
     cfg.streaming.renderDistance           = userRenderDist;
     cfg.streaming.unloadMargin             = 3;
-    cfg.streaming.workerThreadCount        = std::max(1u, std::thread::hardware_concurrency() / 2);
-    cfg.streaming.maxGenerationsPerFrame   = 2;
+    // Стартовая область собирается под занавесом, поэтому можно использовать все ядра:
+    // к моменту показа мир вокруг игрока уже готов целиком.
+    cfg.streaming.workerThreadCount        = std::max(2u, std::thread::hardware_concurrency() > 2u
+                                                               ? std::thread::hardware_concurrency() - 1u
+                                                               : 2u);
+    cfg.streaming.maxGenerationsPerFrame   = 3;
     cfg.streaming.maxUnloadsPerFrame       = 4;
     cfg.streaming.maxQueueSize             = 128;
     // Подняли с 2 до 4: после фиксов мешинга (реалистичный reserve + обрезка по Y)
     // и отложенной перестройки до «оседания» соседей каждый ребилд стал заметно
     // дешевле и реже, поэтому осевшую пачку чанков можно разгребать быстрее.
-    cfg.streaming.maxDirtyRebuildsPerFrame = 4;
+    cfg.streaming.maxDirtyRebuildsPerFrame = 4;    cfg.streaming.maxMeshAppliesPerFrame   = 8;
+
     // Кастомный шейдер террейна: antialiased pixel art (резко вблизи, без дрожания
     // вдали). Атлас при этом грузится с LINEAR_MIPMAP_LINEAR. Управляется из меню
     // паузы и сохраняется в UserDefault (по умолчанию включён).
@@ -235,6 +243,21 @@ bool GameScene::init()
         // Не назначаем CameraFlag::USER1 — оверлей рендерит default 2D-камера
         // Высокий z-order чтобы перекрывать любые другие 2D-элементы (HUD и т.д.)
         this->addChild(_underwaterOverlay, 100);
+    }
+
+    // ============================================================================
+    // Занавес первичной загрузки мира
+    // Пока стартовая область вокруг игрока генерируется и собираются её меши, сцена
+    // закрыта непрозрачным слоем. Это убирает из кадра «стенки» чанков на границах с
+    // ещё не загруженными соседями и поштучное появление террейна. Снимается плавно в
+    // updateRevealCurtain(), когда ChunkManager::isViewReady() сообщит о готовности.
+    // ============================================================================
+    {
+        auto glView   = ax::Director::getInstance()->getGLView();
+        const auto sz = glView->getFrameSize();
+        _revealCurtain = ax::LayerColor::create(ax::Color4B(6, 9, 16, 255), sz.width, sz.height);
+        _revealCurtain->setLocalZOrder(200);  // выше подводного оверлея (z=100) и 3D-мира
+        this->addChild(_revealCurtain);
     }
 
     // Включаем обработку клавиатуры для перезапуска уровня
@@ -406,6 +429,38 @@ void GameScene::update(float dt)
 
     ax::Vec3 playerPos = _playerController ? _playerController->getPlayerPosition() : ax::Vec3::ZERO;
     _chunkMgr.update(playerPos);
+
+    // Занавес снимается только после того, как мир вокруг игрока собран целиком.
+    updateRevealCurtain(dt);
+
+}
+
+// =========================================================================
+//  Занавес первичной загрузки мира
+// =========================================================================
+void GameScene::updateRevealCurtain(float dt)
+{
+    if (!_revealCurtain)
+        return;
+
+    if (!_revealStarted)
+    {
+        const ax::Vec3 playerPos = _playerController ? _playerController->getPlayerPosition() : ax::Vec3::ZERO;
+        if (!_chunkMgr.isViewReady(playerPos))
+            return;
+        _revealStarted = true;
+        _revealElapsed = 0.0f;
+    }
+
+    _revealElapsed += dt;
+    const float t = std::clamp(_revealElapsed / kRevealDuration, 0.0f, 1.0f);
+    _revealCurtain->setOpacity(static_cast<uint8_t>((1.0f - t) * 255.0f));
+
+    if (t >= 1.0f)
+    {
+        _revealCurtain->removeFromParentAndCleanup(true);
+        _revealCurtain = nullptr;
+    }
 }
 
 ax::Vec3 GameScene::getPlayerPosition() const

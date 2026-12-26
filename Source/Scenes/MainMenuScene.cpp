@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <thread>
 
 using namespace ax;
 USING_NS_AX_EXT;
@@ -24,6 +25,9 @@ constexpr const char* kKeyPixelArtAA     = "settings.pixelArtAA";
 constexpr const char* kKeyTilePixelate   = "settings.tilePixelate";
 constexpr const char* kKeyTilePixelRes   = "settings.tilePixelRes";
 /// @}
+
+/// @brief Длительность растворения занавеса, скрывающего сборку мира (сек).
+constexpr float kRevealDuration = 0.8f;
 }  // namespace
 
 // =========================================================================
@@ -115,6 +119,14 @@ void MainMenuScene::setupPreviewWorld()
     }
 
     setupChunkManager();
+
+    // Занавес первичной загрузки. Пока чанки генерируются и собираются их меши,
+    // превью закрыто: игрок не видит ни поштучного появления террейна, ни торцевых
+    // «стенок» на границах ещё не загруженных соседей. Растворяется в updateRevealCurtain().
+    const Size visibleSize = Director::getInstance()->getVisibleSize();
+    _revealCurtain = LayerColor::create(Color4B(6, 9, 16, 255), visibleSize.width, visibleSize.height);
+    _revealCurtain->setLocalZOrder(1000);  // выше любых 3D-нодов превью
+    addChild(_revealCurtain);
 }
 
 void MainMenuScene::setupChunkManager()
@@ -122,9 +134,17 @@ void MainMenuScene::setupChunkManager()
     // Конфигурация: увеличенный preview для впечатляющего фона меню.
     ChunkManager::Config cfg;
     cfg.streaming.renderDistance         = 10;  // x2 от предыдущего 5 → диаметр 21 чанк
-    cfg.streaming.workerThreadCount      = 2;
-    cfg.streaming.maxGenerationsPerFrame = 4;
+    // Первичная сборка превью скрыта занавесом, поэтому кадровые лимиты не нужно экономить:
+    // мир собирается параллельно на всех ядрах и открывается уже целиком.
+    cfg.streaming.workerThreadCount        = std::max(2u, std::thread::hardware_concurrency() > 2u
+                                                               ? std::thread::hardware_concurrency() - 1u
+                                                               : 2u);
+    cfg.streaming.maxGenerationsPerFrame   = 6;
+    // Меши собираются под занавесом, поэтому можно не экономить кадры на первичной сборке.
+    cfg.streaming.maxDirtyRebuildsPerFrame = 6;
+    cfg.streaming.maxMeshAppliesPerFrame   = 8;
     cfg.streaming.unloadMargin           = 1;
+
     cfg.render.textureFilter          = TextureFilterMode::NEAREST_MIPMAP_LINEAR;
     // Antialiased-pixel-art шейдер: атлас грузится с LINEAR_MIPMAP_LINEAR,
     // textureFilter выше остаётся фолбэком, если выключить pixelArtAA.
@@ -266,6 +286,39 @@ void MainMenuScene::update(float dt)
 
     // Фиксированный центр: ChunkManager держит загруженной область вокруг превью.
     _chunkMgr.update(_worldCenter);
+
+    // Занавес снимается только после того, как мир собран целиком.
+    updateRevealCurtain(frameDt);
+
+}
+
+// =========================================================================
+//  Занавес первичной загрузки
+// =========================================================================
+void MainMenuScene::updateRevealCurtain(float dt)
+{
+    if (!_revealCurtain)
+        return;
+
+    if (!_revealStarted)
+    {
+        // Ждём полной готовности видимой области: пока она не готова, небо и чанки
+        // не показываем — иначе в кадр попадают «стенки» и обрывки будущего мира.
+        if (!_chunkMgr.isViewReady(_worldCenter))
+            return;
+        _revealStarted = true;
+        _revealElapsed = 0.0f;
+    }
+
+    _revealElapsed += dt;
+    const float t = std::clamp(_revealElapsed / kRevealDuration, 0.0f, 1.0f);
+    _revealCurtain->setOpacity(static_cast<uint8_t>((1.0f - t) * 255.0f));
+
+    if (t >= 1.0f)
+    {
+        _revealCurtain->removeFromParentAndCleanup(true);
+        _revealCurtain = nullptr;
+    }
 }
 
 // =========================================================================
