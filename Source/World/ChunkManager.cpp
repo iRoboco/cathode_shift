@@ -371,7 +371,8 @@ ax::Node* ChunkManager::buildWaterVisualNode(const ChunkKey& key, ChunkData& dat
     return _visuals.createWater(key, data, activeNeighbor(key, -1, 0), activeNeighbor(key, 1, 0),
                                        activeNeighbor(key, 0, -1), activeNeighbor(key, 0, 1),
                                        static_cast<float>(_cfg.streaming.renderDistance * CHUNK_SIZE_X),
-                                       FOG_START_FACTOR, FOG_END_FACTOR, WATER_NODE_TAG);
+                                       FOG_START_FACTOR, FOG_END_FACTOR, WATER_NODE_TAG,
+                                       _cfg.world.seaLevel);
 }
 
 // =========================================================================

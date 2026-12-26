@@ -155,14 +155,25 @@ void MainMenuScene::setupChunkManager()
     cfg.render.pixelateTiles          = UserDefault::getInstance()->getBoolForKey(kKeyTilePixelate, false);
     cfg.render.tilePixelRes           = std::clamp(UserDefault::getInstance()->getFloatForKey(kKeyTilePixelRes, 32.0f), 4.0f, 128.0f);
 
-    cfg.world.biomes.frequency     = {0.40f, 0.20f, 0.40f, 0.0f, 0.0f};
-    cfg.world.biomes.macroCellSize = 64;
-    cfg.world.biomes.blendWidth    = 16;
+    // === Мир превью — пресет classic (как было до WorldConfig) ===
+    {
+        const std::string worldsJson = ax::FileUtils::getInstance()->getStringFromFile("config/worlds.json");
+        if (worldsJson.empty() || !_worldCatalog.loadFromString(worldsJson))
+            AXLOGW("MainMenuScene: config/worlds.json не загружен — превью мира classic");
+        _world = _worldCatalog.byId("classic");
+        if (!_world)
+        {
+            _fallbackWorld = std::make_unique<worldcfg::WorldDef>(worldcfg::classicWorldDef());
+            _world         = _fallbackWorld.get();
+        }
+    }
+    cfg.world.biomes   = _world->biomes;
+    cfg.world.seaLevel = _world->seaLevel;
     _chunkMgr.init(cfg);
 
-    // Генерация в фоновом потоке: общий генератор мира (как в GameScene),
-    // включая пляжи, гравий и рудные жилы — см. WorldGenerator.h.
-    _chunkMgr.setOnGenerate([](ChunkData& chunk) { worldgen::generate(chunk); });
+    // Генерация в фоновом потоке: общий генератор мира по профилю classic.
+    const worldcfg::WorldDef* world = _world;
+    _chunkMgr.setOnGenerate([world](ChunkData& chunk) { worldgen::generate(chunk, *world); });
 
     // Визуализация в главном потоке: маска USER1, добавление в граф сцены.
     // Водный нод помечен WATER_NODE_TAG в buildWaterVisualNode — различаем по тегу.

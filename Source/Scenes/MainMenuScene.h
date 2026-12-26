@@ -16,6 +16,8 @@
 
 #include "axmol.h"
 #include "ChunkManager.h"
+#include "WorldConfig.h"
+#include <memory>
 
 class MainMenuScene : public ax::Scene
 {
@@ -41,6 +43,8 @@ private:
     void update(float dt) override;
 
     // === Настройка подсистем ===
+    /// @brief Мир превью — всегда пресет classic (тот же мир, что был в меню до
+    /// появления worlds.json), независимо от выбранного для игры мира.
     void setupPreviewWorld();                       ///< Камера, небо, ChunkManager для фона
     void setupChunkManager();                       ///< Конфиг и коллбеки менеджера чанков
     void updateRevealCurtain(float dt);             ///< Плавно открывает превью, когда мир собран целиком
@@ -50,6 +54,12 @@ private:
     void onDrawSettings();  ///< Панель настроек (дальность прорисовки, чувствительность мыши)
 
     // === 3D-превью ===
+    // Каталог миров объявлен ДО чанк-менеджера: разрушается позже него, а shutdown()
+    // в деструкторе гарантированно останавливает воркеры до уничтожения WorldDef,
+    // на который ссылается лямбда генерации и снимки мешинга.
+    worldcfg::WorldCatalog _worldCatalog;                ///< Миры из Content/config/worlds.json
+    std::unique_ptr<worldcfg::WorldDef> _fallbackWorld;  ///< Аварийный classic, если конфиг не загружен
+    const worldcfg::WorldDef* _world = nullptr;          ///< Мир превью (не владеем)
     ChunkManager _chunkMgr;
 
     // === Занавес первичной загрузки ===

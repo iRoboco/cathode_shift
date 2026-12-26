@@ -168,10 +168,11 @@ void ChunkRenderCache::applySettings(const RenderSettings& settings)
 ax::Node* ChunkRenderCache::createWater(const ChunkKey& key, const ChunkData& data,
                                            const ChunkData* neighborX0, const ChunkData* neighborX1,
                                            const ChunkData* neighborZ0, const ChunkData* neighborZ1,
-                                           float maxDist, float fogStartFactor, float fogEndFactor, int tag)
+                                           float maxDist, float fogStartFactor, float fogEndFactor, int tag,
+                                           int seaLevel)
 {
     return createWaterNode(key, data, neighborX0, neighborX1, neighborZ0, neighborZ1,
-                           _atlas, _waterMaterial, maxDist, fogStartFactor, fogEndFactor, tag);
+                           _atlas, _waterMaterial, maxDist, fogStartFactor, fogEndFactor, tag, seaLevel);
 }
 
 // =========================================================================
@@ -281,12 +282,12 @@ ax::Node* createWaterNode(const ChunkKey& key, const ChunkData& data,
                           const ChunkData* neighborX0, const ChunkData* neighborX1,
                           const ChunkData* neighborZ0, const ChunkData* neighborZ1,
                           ax::Texture2D* atlas, ax::MeshMaterial*& material,
-                          float maxDist, float fogStartFactor, float fogEndFactor, int tag)
+                          float maxDist, float fogStartFactor, float fogEndFactor, int tag, int seaLevel)
 {
     // === Генерация геометрии воды ===
     ChunkInterleavedVertices verts;
     ax::IndexArray inds;
-    buildWaterMesh(data, neighborX0, neighborX1, neighborZ0, neighborZ1, verts, inds);
+    buildWaterMesh(data, neighborX0, neighborX1, neighborZ0, neighborZ1, verts, inds, seaLevel);
     if (verts.empty())
         return nullptr;  // Вода отсутствует → оптимизация
 

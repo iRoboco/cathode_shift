@@ -22,6 +22,9 @@ constexpr const char* kKeyTilePixelate   = "settings.tilePixelate";
 constexpr const char* kKeyTilePixelRes   = "settings.tilePixelRes";
 /// @}
 
+/// @brief id последнего выбранного игроком мира (UserDefault) — приоритет после сейва.
+constexpr const char* kKeyActiveWorld = "worlds.activeWorldId";
+
 /// @brief Длительность растворения занавеса первичной загрузки мира (сек).
 constexpr float kRevealDuration = 0.8f;
 }  // namespace
@@ -101,6 +104,11 @@ GameScene::~GameScene()
 // =========================================================================
 bool GameScene::init()
 {
+    return initWithWorldId(std::string());
+}
+
+bool GameScene::initWithWorldId(const std::string& worldId)
+{
     if (!Scene::init())
         return false;
 
@@ -157,15 +165,48 @@ bool GameScene::init()
     // без ребилда мешей и перегенерации атласа. Настройка сохраняется.
     cfg.render.pixelateTiles            = ud->getBoolForKey(kKeyTilePixelate, false);
     cfg.render.tilePixelRes             = std::clamp(ud->getFloatForKey(kKeyTilePixelRes, 32.0f), 4.0f, 128.0f);
- 
-    cfg.world.biomes.frequency     = {0.40f, 0.20f, 0.40f, 0.0f, 0.0f};
-    cfg.world.biomes.macroCellSize = 64;
-    cfg.world.biomes.blendWidth    = 16;
-	_chunkMgr.init(cfg);
 
-    // Генерация мира — общий генератор (WorldGenerator.h): рельеф, пляжи,
-    // гравийные пятна и рудные жилы по глубине. Используется и в главном меню.
-    _chunkMgr.setOnGenerate([](ChunkData& chunk) { worldgen::generate(chunk); });
+    // === Каталог миров — единый конфиг уровней (Content/config/worlds.json) ===
+    // Приоритет выбора: явный worldId (загрузка сейва) → последний выбор игрока
+    // (UserDefault) → activeWorld из JSON. Если конфиг не загрузился — аварийный
+    // мир classic: игра должна работать и без worlds.json.
+    {
+        const std::string worldsJson = ax::FileUtils::getInstance()->getStringFromFile("config/worlds.json");
+        if (worldsJson.empty() || !_worldCatalog.loadFromString(worldsJson))
+            AXLOGW("GameScene: config/worlds.json не загружен — аварийный мир classic");
+        for (const auto& w : _worldCatalog.warnings())
+            AXLOGW("GameScene: worlds.json: {}", w);
+
+        if (!worldId.empty())
+            _worldCatalog.setActive(worldId);  // неизвестный id молча игнорируется
+        else
+        {
+            const std::string lastWorld{ud->getStringForKey(kKeyActiveWorld, "")};
+            if (!lastWorld.empty())
+                _worldCatalog.setActive(lastWorld);
+        }
+
+        _world = _worldCatalog.active();
+        if (!_world)
+        {
+            _fallbackWorld = std::make_unique<worldcfg::WorldDef>(worldcfg::classicWorldDef());
+            _world         = _fallbackWorld.get();
+        }
+        _worldId = _world->id;
+        AXLOGI("GameScene: активный мир '{}' ({})", _worldId, _world->name);
+    }
+
+    // Биомы геометрии и уровень моря берём из активного мира конфига, а не из констант.
+    cfg.world.biomes   = _world->biomes;
+    cfg.world.seaLevel = _world->seaLevel;
+    _chunkMgr.init(cfg);
+
+    // Генерация мира — общий генератор (WorldGenerator.h): рельеф, бугры, озёра,
+    // пляжи, гравийные пятна и рудные жилы по профилю активного мира (с регионами).
+    // Лямбда захватывает WorldDef, принадлежащий каталогу сцены, — живёт до shutdown()
+    // чанк-менеджера в деструкторе.
+    const worldcfg::WorldDef* world = _world;
+    _chunkMgr.setOnGenerate([world](ChunkData& chunk) { worldgen::generate(chunk, *world); });
 
     // CameraFlag — маска USER1 на визуализируемые ноды
     _chunkMgr.setOnVisualize([this](ax::Node* node, const ChunkKey& key) {
@@ -206,7 +247,10 @@ bool GameScene::init()
     _playerController = FirstPersonController::create(_mainCamera, 10.0f, userMouseSens);
     AX_ASSERT(_playerController && "Failed to create FirstPersonController");
     _playerController->setChunkManager(&_chunkMgr);
-    _playerController->setInitialPosition(ax::Vec3(0.0f, 60.0f, 0.0f));
+    // Спавн — из конфига мира; высота — по РЕАЛЬНОМУ рельефу колонки спавна с учётом
+    // регионов (оценка по базовому профилю в горах оказывается ниже земли).
+    const float spawnY = worldgen::spawnHeight(*_world);
+    _playerController->setInitialPosition(ax::Vec3(_world->spawnX, spawnY, _world->spawnZ));
     this->addChild(_playerController);
 
     _playerNode = _playerController;

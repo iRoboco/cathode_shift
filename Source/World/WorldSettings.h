@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Biome.h"
+#include "VoxelData.h"
 #include <cstdint>
 
 // ============================================================================
@@ -29,6 +30,10 @@ struct WorldGenConfig
     /// false — кубический террейн; true — форма зависит от биома.
     /// Вода и коллизии остаются привязанными к сетке блоков.
     bool voronoiTerrain = true;
+
+    /// Уровень моря активного мира (индекс слоя воды в чанке).
+    /// Используется генератором и мешером воды; допустимый диапазон 1..CHUNK_SIZE_Y-2.
+    int seaLevel = 38;
 };
 
 /// Бюджеты загрузки, фоновых задач и применения результатов.
@@ -74,7 +79,8 @@ inline bool isValidWorldSettings(const WorldSettings& cfg) noexcept
     const auto& s = cfg.streaming;
     // Размер квадрата видимости вычисляется в int при резервировании кандидатов.
     constexpr int maxRadius = 23169;
-    return s.renderDistance > 0 && s.renderDistance <= maxRadius && s.unloadMargin >= 0 &&
+    return cfg.world.seaLevel >= 1 && cfg.world.seaLevel <= CHUNK_SIZE_Y - 2 &&
+           s.renderDistance > 0 && s.renderDistance <= maxRadius && s.unloadMargin >= 0 &&
            s.unloadMargin <= maxRadius - s.renderDistance && s.workerThreadCount > 0 &&
            s.maxQueueSize > 0 && s.maxGenerationsPerFrame > 0 && s.maxUnloadsPerFrame > 0 &&
            s.maxDirtyRebuildsPerFrame > 0 && s.maxMeshJobsInFlight > 0 && s.maxMeshAppliesPerFrame > 0;

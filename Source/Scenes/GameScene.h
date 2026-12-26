@@ -2,7 +2,10 @@
 #include "axmol.h"
 #include "ChunkManager.h"
 #include "Gameplay/FirstPersonController.h"
+#include "WorldConfig.h"
 #include "VoxelRaycaster.h"
+#include <memory>
+#include <string>
 
 class PauseOverlay;
 
@@ -25,6 +28,11 @@ public:
 
     bool init() override;
 
+    /// @brief Инициализация с явным выбором мира (id из Content/config/worlds.json).
+    /// Пустая строка — выбор по умолчанию: последний выбор игрока (UserDefault)
+    /// → activeWorld из JSON → аварийный мир classic.
+    bool initWithWorldId(const std::string& worldId);
+
     // Деструктор для корректного shutdown() ChunkManager
     // Вызывается только при полном уничтожении сцены (replaceScene, quit),
     // но НЕ при сворачивании приложения.
@@ -39,6 +47,14 @@ public:
 
     /// @brief Телепортирует игрока в указанную позицию (используется загрузкой сохранения).
     void setPlayerPosition(const ax::Vec3& pos);
+
+    // === Система миров (Content/config/worlds.json) ===
+    /// @brief id активного мира (пишется в файл сохранения).
+    const std::string& getWorldId() const { return _worldId; }
+    /// @brief Каталог всех миров из конфига (для UI выбора мира).
+    const worldcfg::WorldCatalog& getWorldCatalog() const { return _worldCatalog; }
+    /// @brief Активный мир (принадлежит каталогу или фолбэку сцены).
+    const worldcfg::WorldDef* getActiveWorld() const { return _world; }
 
     // === Пауза (оверлей поверх живой сцены) ===
     void pauseGame();                       ///< Показать меню паузы, заморозить ввод игрока
@@ -69,6 +85,15 @@ private:
     void updateRevealCurtain(float dt);
     // Обработчик клавиатуры для перезапуска уровня
     void onKeyPressed(ax::EventKeyboard::KeyCode keyCode, ax::Event* event);
+
+    // === Система миров ===
+    // ВАЖНО: порядок объявления имеет значение. Чанк-менеджер объявлен ПОСЛЕ каталога,
+    // значит разрушается ПЕРВЫМ — его shutdown() останавливает воркеры до уничтожения
+    // WorldDef, на который ссылаются лямбда генерации и снимки мешинга.
+    worldcfg::WorldCatalog _worldCatalog;                ///< Каталог миров из Content/config/worlds.json
+    std::unique_ptr<worldcfg::WorldDef> _fallbackWorld;  ///< Аварийный мир classic, если конфиг не загрузился
+    const worldcfg::WorldDef* _world = nullptr;          ///< Активный мир (не владеем)
+    std::string _worldId;                                ///< id активного мира (для сейва)
 
     // Ядро генерации мира
     ChunkManager _chunkMgr;

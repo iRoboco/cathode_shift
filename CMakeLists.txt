@@ -120,12 +120,25 @@ if(CATHODE_BUILD_TESTS)
     Tests/chunk_store_tests.cpp Source/World/ChunkStore.cpp Tests/chunk_streaming_tests.cpp Tests/voxel_collision_tests.cpp Source/Gameplay/VoxelCollisionResolver.cpp Tests/player_motion_tests.cpp Tests/block_interactor_tests.cpp Tests/voxel_raycast_tests.cpp Tests/save_data_tests.cpp Tests/world_edits_tests.cpp Tests/chunk_work_revision_tests.cpp Tests/voxel_data_tests.cpp Tests/chunk_mesh_tests.cpp Tests/voronoi_mesh_tests.cpp Tests/chunk_mesh_pipeline_tests.cpp
     Source/Gameplay/BlockInteractor.cpp Source/Persistence/SaveData.cpp Source/Persistence/SaveFileStore.cpp Tests/save_file_store_tests.cpp Source/World/WorldEdits.cpp Source/Rendering/ChunkMeshBuilder.cpp Source/Rendering/ChunkMeshRenderer.cpp Source/World/ChunkMeshPipeline.cpp
     Source/Rendering/VoronoiMeshBuilder.cpp Source/Rendering/VoronoiMeshRenderer.cpp
+    Tests/world_config_tests.cpp
     Source/3rdparty/voro++/cell.cpp Source/3rdparty/voro++/common.cpp
     "${_AX_ROOT}/3rdparty/doctest/doctest.cpp")
-  target_compile_definitions(chunk_data_tests PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)
+  target_compile_definitions(chunk_data_tests PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+    CATHODE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  if(MSVC)
+    # Тесты тоже включают шапки axmol/fmt: без /utf-8 fmt не собирается.
+    target_compile_options(chunk_data_tests PRIVATE /utf-8)
+  endif()
+  use_ax_compile_define(chunk_data_tests)
   target_include_directories(chunk_data_tests PRIVATE Source Source/World Source/Generation Source/Rendering Source/Gameplay Source/Persistence Source/3rdparty/voro++ "${_AX_ROOT}/3rdparty" "${_AX_ROOT}/3rdparty/doctest")
   target_link_libraries(chunk_data_tests PRIVATE ${_AX_CORE_LIB})
-  if(WIN32)
+  if(_AX_USE_PREBUILT)
+    # В prebuilt-режиме движок не собирается из исходников (add_subdirectory нет):
+    # даём тестам те же include-пути, define'ы и библиотеки, что и приложению,
+    # иначе не находится axmol.h.
+    ax_link_cxx_prebuilt(chunk_data_tests ${_AX_ROOT} ${AX_PREBUILT_DIR})
+  endif()
+  if(WIN32 AND NOT _AX_USE_PREBUILT)
     ax_sync_target_dlls(chunk_data_tests)
   endif()
   add_test(NAME chunk_data COMMAND chunk_data_tests)

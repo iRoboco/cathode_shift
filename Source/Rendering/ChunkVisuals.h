@@ -41,7 +41,7 @@ ax::Node* createWaterNode(const ChunkKey& key, const ChunkData& data,
                           const ChunkData* neighborX0, const ChunkData* neighborX1,
                           const ChunkData* neighborZ0, const ChunkData* neighborZ1,
                           ax::Texture2D* atlas, ax::MeshMaterial*& material,
-                          float maxDist, float fogStartFactor, float fogEndFactor, int tag);
+                          float maxDist, float fogStartFactor, float fogEndFactor, int tag, int seaLevel);
 
 /// @brief Ресурсы визуализации чанков. Все операции выполняются в главном потоке.
 /// Атлас принадлежит кэшу Axmol, водный материал удерживается этим объектом.
@@ -62,7 +62,7 @@ public:
     ax::Node* createWater(const ChunkKey& key, const ChunkData& data,
                           const ChunkData* neighborX0, const ChunkData* neighborX1,
                           const ChunkData* neighborZ0, const ChunkData* neighborZ1,
-                          float maxDist, float fogStartFactor, float fogEndFactor, int tag);
+                          float maxDist, float fogStartFactor, float fogEndFactor, int tag, int seaLevel);
 
 private:
     ax::Texture2D* _atlas = nullptr;

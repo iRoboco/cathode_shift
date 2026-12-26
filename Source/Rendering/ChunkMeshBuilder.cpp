@@ -103,6 +103,8 @@ uint16_t getBlockTileIndex(uint16_t blockId, int face)
         return 9;  // золотая руда
     case BLOCK_CRYSTAL_ORE:
         return 10;  // кристаллическая руда
+    case BLOCK_SNOW:
+        return 11;  // снег на всех гранях
     default:
         return 0;  // fallback: use grass tile
     }
@@ -324,13 +326,14 @@ static void buildWaterMeshImpl(const ChunkData& data,
                            const ChunkData* neighborZ0,
                            const ChunkData* neighborZ1,
                            Vertices& vertices,
-                           ax::IndexArray& indices)
+                           ax::IndexArray& indices,
+                           int seaLevel)
 {
     constexpr int CX = CHUNK_SIZE_X;
     constexpr int CY = CHUNK_SIZE_Y;
     constexpr int CZ = CHUNK_SIZE_Z;
-    // ⚠️ Должен совпадать с SEA_LEVEL в GameScene::init()
-    constexpr int SEA_LEVEL = 38;
+    // Уровень моря задаётся профилем мира (WorldSettings::world.seaLevel);
+    // по умолчанию совпадает с прежним значением 38.
 
     // UV тайла воды (индекс 4 в атласе 4x4)
     auto [u, v, u2, v2] = calculateTileUV(4);
@@ -397,7 +400,7 @@ static void buildWaterMeshImpl(const ChunkData& data,
 
                 // Верхняя грань снаружи (+Y, нормаль вверх): видна сверху, только если сверху воздух.
                 // Порядок вершин CCW при взгляде сверху.
-                if (getWaterNeighbor(x, y + 1, z) == BLOCK_AIR && (y + 1) >= SEA_LEVEL)
+                if (getWaterNeighbor(x, y + 1, z) == BLOCK_AIR && (y + 1) >= seaLevel)
                 {
                     addFace({x0, y1, z1, u, v2}, {x1, y1, z1, u2, v2}, {x1, y1, z0, u2, v}, {x0, y1, z0, u, v});
 
@@ -408,13 +411,13 @@ static void buildWaterMeshImpl(const ChunkData& data,
                 }
 
                 // Боковые грани: рисуем только там, где соседний блок — воздух
-                if (getWaterNeighbor(x + 1, y, z) == BLOCK_AIR && y >= SEA_LEVEL)
+                if (getWaterNeighbor(x + 1, y, z) == BLOCK_AIR && y >= seaLevel)
                     addFace({x1, y0, z0, u, v}, {x1, y1, z0, u, v2}, {x1, y1, z1, u2, v2}, {x1, y0, z1, u2, v});
-                if (getWaterNeighbor(x - 1, y, z) == BLOCK_AIR && y >= SEA_LEVEL)
+                if (getWaterNeighbor(x - 1, y, z) == BLOCK_AIR && y >= seaLevel)
                     addFace({x0, y0, z1, u2, v}, {x0, y1, z1, u2, v2}, {x0, y1, z0, u, v2}, {x0, y0, z0, u, v});
-                if (getWaterNeighbor(x, y, z + 1) == BLOCK_AIR && y >= SEA_LEVEL)
+                if (getWaterNeighbor(x, y, z + 1) == BLOCK_AIR && y >= seaLevel)
                     addFace({x0, y0, z1, u, v}, {x1, y0, z1, u2, v}, {x1, y1, z1, u2, v2}, {x0, y1, z1, u, v2});
-                if (getWaterNeighbor(x, y, z - 1) == BLOCK_AIR && y >= SEA_LEVEL)
+                if (getWaterNeighbor(x, y, z - 1) == BLOCK_AIR && y >= seaLevel)
                     addFace({x1, y0, z0, u2, v}, {x0, y0, z0, u, v}, {x0, y1, z0, u, v2}, {x1, y1, z0, u2, v2});
             }
 }
@@ -438,14 +441,14 @@ void buildChunkMesh(const ChunkData& data, const ChunkData* x0, const ChunkData*
 
 void buildWaterMesh(const ChunkData& data, const ChunkData* x0, const ChunkData* x1,
                     const ChunkData* z0, const ChunkData* z1, std::vector<ChunkVertex>& vertices,
-                    ax::IndexArray& indices)
+                    ax::IndexArray& indices, int seaLevel)
 {
-    buildWaterMeshImpl(data, x0, x1, z0, z1, vertices, indices);
+    buildWaterMeshImpl(data, x0, x1, z0, z1, vertices, indices, seaLevel);
 }
 
 void buildWaterMesh(const ChunkData& data, const ChunkData* x0, const ChunkData* x1,
                     const ChunkData* z0, const ChunkData* z1, ChunkInterleavedVertices& vertices,
-                    ax::IndexArray& indices)
+                    ax::IndexArray& indices, int seaLevel)
 {
-    buildWaterMeshImpl(data, x0, x1, z0, z1, vertices, indices);
+    buildWaterMeshImpl(data, x0, x1, z0, z1, vertices, indices, seaLevel);
 }

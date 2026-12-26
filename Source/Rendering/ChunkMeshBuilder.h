@@ -58,9 +58,10 @@ void buildChunkMesh(const ChunkData& data, const ChunkData* neighborX0, const Ch
                     std::vector<ChunkVertex>& vertices, ax::IndexArray& indices, uint16_t defaultBlockUV = 1);
 
 /// @brief Строит поверхность воды с учётом соседних чанков.
+/// @param seaLevel Уровень моря активного мира (WorldSettings::world.seaLevel).
 void buildWaterMesh(const ChunkData& data, const ChunkData* neighborX0, const ChunkData* neighborX1,
                     const ChunkData* neighborZ0, const ChunkData* neighborZ1,
-                    std::vector<ChunkVertex>& vertices, ax::IndexArray& indices);
+                    std::vector<ChunkVertex>& vertices, ax::IndexArray& indices, int seaLevel = 38);
 
 /// @brief Строит террейн прямо в буфер для интерливинговой перегрузки Axmol.
 void buildChunkMesh(const ChunkData& data, const ChunkData* neighborX0, const ChunkData* neighborX1,
@@ -69,7 +70,7 @@ void buildChunkMesh(const ChunkData& data, const ChunkData* neighborX0, const Ch
 /// @brief Строит воду в том же формате.
 void buildWaterMesh(const ChunkData& data, const ChunkData* neighborX0, const ChunkData* neighborX1,
                     const ChunkData* neighborZ0, const ChunkData* neighborZ1,
-                    ChunkInterleavedVertices& vertices, ax::IndexArray& indices);
+                    ChunkInterleavedVertices& vertices, ax::IndexArray& indices, int seaLevel = 38);
 
 /// @brief Создаёт меш без разделения атрибутов в главном потоке.
 ax::Mesh* createMesh(const ChunkInterleavedVertices& vertices, const ax::IndexArray& indices, ax::Texture2D* texture);

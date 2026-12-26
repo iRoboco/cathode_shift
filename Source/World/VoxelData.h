@@ -69,6 +69,7 @@ static constexpr BlockId BLOCK_COAL_ORE    = 7;   ///< Угольная руда
 static constexpr BlockId BLOCK_IRON_ORE    = 8;   ///< Железная руда (y <= 40)
 static constexpr BlockId BLOCK_GOLD_ORE    = 9;   ///< Золотая руда (y <= 24)
 static constexpr BlockId BLOCK_CRYSTAL_ORE = 10;  ///< Кристаллическая руда (y <= 16)
+static constexpr BlockId BLOCK_SNOW        = 11;  ///< Снег (снежные регионы мира, см. WorldConfig.h)
 
 /// @brief Утилита: прозрачный ли блок (воздух или вода)
 inline bool isTransparent(BlockId id)
