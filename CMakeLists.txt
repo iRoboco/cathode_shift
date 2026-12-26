@@ -102,6 +102,12 @@ ax_target_compile_shaders(${APP_NAME}
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/shaders/trace.frag
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/shaders/highlight.vert
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/shaders/preview.frag
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/shaders/glow_mask.vert
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/shaders/glow_mask.frag
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/shaders/glow_blur.vert
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/shaders/glow_blur.frag
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/shaders/glow_add.vert
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/shaders/glow_add.frag
 )
 
 # Add any libraries you need to link to the project after this point

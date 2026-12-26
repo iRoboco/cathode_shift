@@ -8,6 +8,7 @@
 #include <string>
 
 class PauseOverlay;
+class SelectionGlowNode;
 
 /**
 @brief Основная игровая сцена (Gameplay Scene)
@@ -108,6 +109,7 @@ private:
     // Абстрактная ссылка для внешних систем (UI, звук, сеть)
     ax::Node* _playerNode          = nullptr;
     VoxelRaycasterNode* _raycaster = nullptr;
+    SelectionGlowNode* _selectionGlow = nullptr;  ///< Стенсил-свечение (ореол) выбранного блока
     float _animTime                  = 0.0f;  ///< Общие часы анимации (волны воды, дрожание желе)
     std::vector<ax::Node*> _waterNodes;     ///< Кэш активных водных нодов для анимации
     std::vector<ax::Node*> _terrainNodes;   ///< Кэш нодов террейна (дрожание желе: u_time в voronoi_terrain)

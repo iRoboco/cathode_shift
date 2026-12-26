@@ -1,5 +1,6 @@
 #include "GameScene.h"
 #include "PauseOverlay.h"
+#include "Gameplay/SelectionGlowNode.h"
 #include "SaveGameService.h"
 #include "SaveData.h"
 #include "UiTheme.h"
@@ -287,6 +288,44 @@ bool GameScene::initWithWorldId(const std::string& worldId)
 
     this->addChild(_raycaster);
     _playerController->setRaycaster(_raycaster);
+
+    // ============================================================================
+    // Свечение (стенсил-ореол) выбранного блока: маска в RT → размытие → аддитивный
+    // композит со стенсил-вырезом самого блока. Рисуется 2D-камерой поверх 3D-сцены,
+    // поэтому добавляем узел ДО подводного оверлея (z=100) и занавеса (z=200).
+    // ============================================================================
+    _selectionGlow = SelectionGlowNode::create(_mainCamera, _raycaster);
+    if (_selectionGlow)
+    {
+        _selectionGlow->setCameraMask(static_cast<unsigned short>(CameraFlag::DEFAULT));
+        this->addChild(_selectionGlow);
+    }
+    else
+        AXLOGW("GameScene: SelectionGlowNode не создан — свечение прицела отключено");
+
+    // Цвет свечения — по типу блока под лучом (подсветка грани теперь в VoxelTargetVisuals).
+    _raycaster->setOnHit([this](const VoxelHit& hit) {
+        if (!_selectionGlow)
+            return;
+        switch (hit.blockId)
+        {
+        case BLOCK_GRASS:
+            _selectionGlow->setGlowColor({0.35f, 1.00f, 0.35f, 0.80f});
+            break;
+        case BLOCK_SNOW:
+            _selectionGlow->setGlowColor({0.70f, 0.88f, 1.00f, 0.85f});
+            break;
+        case BLOCK_STONE:
+            _selectionGlow->setGlowColor({0.80f, 0.85f, 1.00f, 0.80f});
+            break;
+        case BLOCK_DIRT:
+            _selectionGlow->setGlowColor({1.00f, 0.65f, 0.30f, 0.80f});
+            break;
+        default:
+            _selectionGlow->setGlowColor({1.00f, 1.00f, 1.00f, 0.75f});
+            break;
+        }
+    });
 
     // ============================================================================
     // Подводный оверлей — полноэкранный 2D-слой синезелёного тинта

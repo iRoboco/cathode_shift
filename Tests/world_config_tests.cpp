@@ -437,12 +437,13 @@ TEST_CASE("WorldGenerator: overworld spawn above sea level")
     CHECK(surf > ow->seaLevel);
     CHECK(surf > 50);
     CHECK(spawnY >= static_cast<float>(surf) + 2.0f);
-    // Под ногами спавна твёрдый блок (не вода и не воздух).
+    // Под ногами спавна есть твёрдая земля: верхний блок колонки спавна — не вода/воздух,
+    // а сам спавн выше него на зазор (spawnHeight = top + 1 + 2, чтобы игрок мягко опустился).
     ChunkData c({0, 0, 0});
     worldgen::generate(c, *ow);
-    const int sy = static_cast<int>(std::floor(spawnY)) - 1;
-    CHECK(c.getBlock(0, sy, 0) != BLOCK_AIR);
-    CHECK(c.getBlock(0, sy, 0) != BLOCK_WATER);
+    const BlockId ground = c.getBlock(0, surf, 0);
+    CHECK(ground != BLOCK_AIR);
+    CHECK(ground != BLOCK_WATER);
 }
 
 TEST_CASE("WorldConfig: защита от некорректного JSON")
