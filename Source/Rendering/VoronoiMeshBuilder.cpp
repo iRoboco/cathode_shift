@@ -988,51 +988,34 @@ bool buildBlockFace(const biome::BiomeConfig& biomes,
     return true;
 }
 
-bool buildFaceTrace(const std::vector<Vertex>& face, std::vector<Vertex>& ribbon, ax::IndexArray& indices)
+
+/// Сеточная (ортогональная) грань блока для заливки-подсветки: 4 угла + 2 треугольника.
+/// Вершины сдвинуты вдоль нормали на pushOut, чтобы заливка не z-fight'ила с террейном.
+bool buildCubeFace(int bx, int by, int bz, int nx, int ny, int nz, float pushOut,
+                   std::vector<Vertex>& outVerts, ax::IndexArray& outIndices)
 {
-    if (face.size() < 3)
+    if (nx == 0 && ny == 0 && nz == 0)
         return false;
-    std::vector<float> lengths(face.size());
-    float perimeter = 0.0f;
-    for (size_t i = 0; i < face.size(); ++i)
-    {
-        const auto& a = face[i];
-        const auto& b = face[(i + 1) % face.size()];
-        lengths[i] = std::sqrt((b.x-a.x)*(b.x-a.x) + (b.y-a.y)*(b.y-a.y) + (b.z-a.z)*(b.z-a.z));
-        perimeter += lengths[i];
-    }
-    if (perimeter < 0.0001f)
-        return false;
-
-
-    float distance = 0.0f;
-    for (size_t i = 0; i < face.size(); ++i)
-    {
-        const auto& a = face[i];
-        const auto& b = face[(i + 1) % face.size()];
-        if (lengths[i] < 0.00001f)
-            continue;
-        const uint32_t base = static_cast<uint32_t>(ribbon.size());
-        for (int end = 0; end < 2; ++end)
-        {
-            const auto& point = end ? b : a;
-            const auto& other = end ? a : b;
-            for (float side : {-1.0f, 1.0f})
-            {
-                auto v = point;
-                // Нормаль хранит соседний конец, UV — путь по контуру и ширину.
-                v.nx = other.x; v.ny = other.y; v.nz = other.z;
-                v.u = (distance + (end ? lengths[i] : 0.0f)) / perimeter;
-                v.v = side;
-                v.tile = static_cast<float>(end);
-                ribbon.push_back(v);
-            }
-        }
-        for (uint32_t j : {0u, 2u, 3u, 0u, 3u, 1u})
-            indices.emplace_back<uint32_t>(base + j);
-        distance += lengths[i];
-    }
-    return !ribbon.empty();
+    static constexpr int kCube[6][4][3] = {
+        {{1, 0, 0}, {1, 1, 0}, {1, 1, 1}, {1, 0, 1}},  // +X
+        {{0, 0, 1}, {0, 1, 1}, {0, 1, 0}, {0, 0, 0}},  // -X
+        {{0, 1, 0}, {0, 1, 1}, {1, 1, 1}, {1, 1, 0}},  // +Y
+        {{0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1}},  // -Y
+        {{1, 0, 1}, {1, 1, 1}, {0, 1, 1}, {0, 0, 1}},  // +Z
+        {{0, 0, 0}, {0, 1, 0}, {1, 1, 0}, {1, 0, 0}},  // -Z
+    };
+    const int f = nx > 0 ? 0 : nx < 0 ? 1 : ny > 0 ? 2 : ny < 0 ? 3 : nz > 0 ? 4 : 5;
+    const float ox = static_cast<float>(nx) * pushOut;
+    const float oy = static_cast<float>(ny) * pushOut;
+    const float oz = static_cast<float>(nz) * pushOut;
+    const uint32_t base = static_cast<uint32_t>(outVerts.size());
+    for (const auto& c : kCube[f])
+        outVerts.push_back({static_cast<float>(bx + c[0]) + ox, static_cast<float>(by + c[1]) + oy,
+                            static_cast<float>(bz + c[2]) + oz, 0, 0, static_cast<float>(nx),
+                            static_cast<float>(ny), static_cast<float>(nz), 0, 0, 1.0f, 0, 0});
+    for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u})
+        outIndices.emplace_back(base + i);
+    return true;
 }
 
 /// Раскладывает вершины в интерливинг pos3+normal3+uv2+jelly2+mat3 для ax::Mesh::create.

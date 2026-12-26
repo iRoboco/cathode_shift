@@ -70,22 +70,64 @@ TEST_CASE("Вороной: геометрия грани прицела сохр
     CHECK(ia.size() == ib.size());
 }
 
-TEST_CASE("Контур грани: замкнутый путь и сохранение параметров деформации")
+TEST_CASE("Подсветка грани: заливка сеточного квада со сдвигом вдоль нормали")
 {
-    std::vector<voronoi::Vertex> face = {
-        {0,0,0, 0,0, 0,1,0, 0.4f,0.2f,1,0,0.5f},
-        {1,0,0, 0,0, 0,1,0, 0.4f,0.2f,1,0,0.5f},
-        {1,0,1, 0,0, 0,1,0, 0.4f,0.2f,1,0,0.5f},
-        {0,0,1, 0,0, 0,1,0, 0.4f,0.2f,1,0,0.5f}};
-    std::vector<voronoi::Vertex> ribbon;
+    std::vector<voronoi::Vertex> verts;
     ax::IndexArray indices(ax::backend::IndexFormat::U_INT);
-    REQUIRE(voronoi::buildFaceTrace(face, ribbon, indices));
-    REQUIRE(ribbon.size() == 16);
-    CHECK(indices.size() == 24);
-    CHECK(ribbon.front().u == doctest::Approx(0.0));
-    CHECK(ribbon.back().u == doctest::Approx(1.0));
-    CHECK(ribbon[4].u == doctest::Approx(0.25));
-    CHECK(ribbon[0].jm == doctest::Approx(0.4));
-    CHECK(ribbon[0].nx == doctest::Approx(1.0));
-    CHECK(ribbon[2].tile == doctest::Approx(1.0));
+    constexpr float kPush = 0.01f;
+    REQUIRE(voronoi::buildCubeFace(4, 10, -2, 0, 1, 0, kPush, verts, indices));
+    REQUIRE(verts.size() == 4);
+    CHECK(indices.size() == 6);
+    // Вся грань лежит на y = 10 + 1 + kPush и накрывает квадрат блока [4,5] x [-2,-1].
+    float minX = 1e9f, maxX = -1e9f, minZ = 1e9f, maxZ = -1e9f;
+    for (const auto& v : verts)
+    {
+        CHECK(v.y == doctest::Approx(11.0f + kPush));
+        CHECK(v.nx == doctest::Approx(0.0f));
+        CHECK(v.ny == doctest::Approx(1.0f));
+        minX = std::min(minX, v.x);
+        maxX = std::max(maxX, v.x);
+        minZ = std::min(minZ, v.z);
+        maxZ = std::max(maxZ, v.z);
+    }
+    CHECK(minX == doctest::Approx(4.0f));
+    CHECK(maxX == doctest::Approx(5.0f));
+    CHECK(minZ == doctest::Approx(-2.0f));
+    CHECK(maxZ == doctest::Approx(-1.0f));
+
+    // Боковая грань сдвигается по своей оси.
+    std::vector<voronoi::Vertex> side;
+    ax::IndexArray sideIdx(ax::backend::IndexFormat::U_INT);
+    REQUIRE(voronoi::buildCubeFace(4, 10, -2, 1, 0, 0, kPush, side, sideIdx));
+    for (const auto& v : side)
+        CHECK(v.x == doctest::Approx(5.0f + kPush));
+
+    // Нулевая нормаль — грани нет (луч без хита: подсвечивать нечего).
+    std::vector<voronoi::Vertex> none;
+    ax::IndexArray noneIdx(ax::backend::IndexFormat::U_INT);
+    CHECK_FALSE(voronoi::buildCubeFace(0, 0, 0, 0, 0, 0, kPush, none, noneIdx));
+    CHECK(none.empty());
+}
+
+TEST_CASE("Подсветка грани: воронои-грань — сплошная заливка со сдвигом, а не полоска")
+{
+    biome::BiomeConfig biomes;
+    biomes.enabled = false;
+    biomes.forced = biome::BiomeType::Voronoi;
+    auto world = [](int x, int y, int z) -> BlockId { return x == 0 && y == 0 && z == 0 ? BLOCK_STONE : BLOCK_AIR; };
+    std::vector<voronoi::Vertex> face, pushed;
+    ax::IndexArray fi(ax::backend::IndexFormat::U_INT), pi(ax::backend::IndexFormat::U_INT);
+    REQUIRE(voronoi::buildBlockFace(biomes, world, 0, 0, 0, 0, 1, 0, 0.0f, 1.0f, face, fi));
+    REQUIRE(voronoi::buildBlockFace(biomes, world, 0, 0, 0, 0, 1, 0, 0.01f, 1.0f, pushed, pi));
+    REQUIRE(pushed.size() == face.size());
+    CHECK(pi.size() == fi.size());
+    for (size_t i = 0; i < face.size(); ++i)
+    {
+        const float dx = pushed[i].x - face[i].x;
+        const float dy = pushed[i].y - face[i].y;
+        const float dz = pushed[i].z - face[i].z;
+        // Сдвиг ровно на pushOut по итоговой (сглаженной) нормали грани, вверх.
+        CHECK(std::sqrt(dx * dx + dy * dy + dz * dz) == doctest::Approx(0.01f));
+        CHECK(dy > 0.0f);
+    }
 }

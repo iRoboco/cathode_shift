@@ -19,27 +19,28 @@ bool VoxelTargetVisuals::init(ax::Node* owner, ChunkManager* mgr)
     //  Вместо пересоздания MeshRenderer при каждом изменении хита, создаём их
     //  один раз в init(). Это снижает нагрузку на граф сцены и менеджер памяти.
     // ============================================================================
-    auto createCachedMaterial = [this]() -> ax::MeshMaterial* {
-        auto* mat = ax::MeshMaterial::createBuiltInMaterial(ax::MeshMaterial::MaterialType::UNLIT, false);
+    auto createCachedMaterial = [](ax::MeshMaterial::MaterialType type) -> ax::MeshMaterial* {
+        auto* mat = ax::MeshMaterial::createBuiltInMaterial(type, false);
         if (mat)
         {
             ax::BlendFunc blend{};
             blend.src = ax::backend::BlendFactor::SRC_ALPHA;
             blend.dst = ax::backend::BlendFactor::ONE_MINUS_SRC_ALPHA;
-            mat->getStateBlock().setBlend(true);
-            mat->getStateBlock().setBlendFunc(blend);
-            mat->getStateBlock().setDepthWrite(false);  // Не ломаем Z-буфер
-            mat->getStateBlock().setDepthTest(true);
-
-            // [CRITICAL] Сохраняем материал для применения ПОСЛЕ добавления меша.
-            // retain() гарантирует, что объект не будет удалён пулом autorelease до onExit().
+            auto& sb  = mat->getStateBlock();
+            sb.setBlend(true);
+            sb.setBlendFunc(blend);
+            sb.setDepthTest(true);
+            sb.setCullFace(false);  // заливка грани видна с обеих сторон
             mat->retain();
         }
         return mat;
     };
 
-    _highlightMaterial = createCachedMaterial();
-    _previewMaterial   = createCachedMaterial();
+    // Подсветка грани — сплошная полупрозрачная заливка без текстуры и без шейдеров
+    // (встроенный UNLIT_NOTEX = position.vert + color.frag).
+    // Превью установки — текстурированное (UNLIT) с анимацией желе через _previewPS.
+    _highlightMaterial = createCachedMaterial(ax::MeshMaterial::MaterialType::UNLIT_NOTEX);
+    _previewMaterial   = createCachedMaterial(ax::MeshMaterial::MaterialType::UNLIT);
     _terrainAtlas = mgr->getTerrainAtlas();
 
     auto setupCachedRenderer = [&](DynamicMeshRenderer*& renderer) {
@@ -62,13 +63,9 @@ bool VoxelTargetVisuals::init(ax::Node* owner, ChunkManager* mgr)
     setupCachedRenderer(_placePreviewRenderer);
 
 
-    // Контур и призрак используют одинаковую деформацию террейна.
-    if (auto* program = ax::ProgramManager::getInstance()->loadProgram(
-            "custom/trace_vs", "custom/trace_fs", ax::backend::VertexLayoutType::Unspec))
-        _highlightPS = new ax::backend::ProgramState(program);
-    else
-        AXLOGW("[VoxelTargetVisuals] Шейдер контура недоступен");
-
+    // Сеточная заливка грани использует встроенный UNLIT_NOTEX — своя шейдерная
+    // программа не нужна. custom/highlight_vs + preview_fs — только для превью
+    // воронои-террейна (текстура атласа + анимация желе/травы).
     if (_mgr->isVoronoiTerrain())
     {
         if (auto* program = ax::ProgramManager::getInstance()->loadProgram(
@@ -76,14 +73,12 @@ bool VoxelTargetVisuals::init(ax::Node* owner, ChunkManager* mgr)
             _previewPS = new ax::backend::ProgramState(program);
     }
     const ax::Vec3 zero = ax::Vec3::ZERO;
-    for (auto* ps : {_highlightPS, _previewPS})
+    if (_previewPS)
     {
-        if (!ps)
-            continue;
-        if (auto loc = ps->getUniformLocation("u_chunkOrigin"))
-            ps->setUniform(loc, &zero, sizeof(ax::Vec3));
-        if (ps == _previewPS && _terrainAtlas)
-            ps->setTexture(ps->getUniformLocation("u_tex0"), 0, _terrainAtlas->getBackendTexture());
+        if (auto loc = _previewPS->getUniformLocation("u_chunkOrigin"))
+            _previewPS->setUniform(loc, &zero, sizeof(ax::Vec3));
+        if (_terrainAtlas)
+            _previewPS->setTexture(_previewPS->getUniformLocation("u_tex0"), 0, _terrainAtlas->getBackendTexture());
     }
 
     return true;
@@ -368,34 +363,28 @@ void VoxelTargetVisuals::cleanupParticles()
 
 void VoxelTargetVisuals::tickShaderUniforms()
 {
-    auto tick = [this](ax::backend::ProgramState* ps, const ax::Color4F& color) {
-        if (!ps)
-            return;
-        if (auto loc = ps->getUniformLocation("u_time"))
-            ps->setUniform(loc, &_animTime, sizeof(float));
-        if (auto loc = ps->getUniformLocation("u_tintColor"))
-            ps->setUniform(loc, &color, sizeof(ax::Color4F));
-    };
-    tick(_highlightPS, ax::Color4F{1, 1, 1, 1});
-    if (_highlightPS)
-    {
-        const auto size = ax::Director::getInstance()->getVisibleSize();
-        const ax::Vec2 viewport{size.width, size.height};
-        if (auto loc = _highlightPS->getUniformLocation("u_viewport"))
-            _highlightPS->setUniform(loc, &viewport, sizeof(viewport));
-    }
-    tick(_previewPS, _previewColor);
+    if (!_previewPS)
+        return;
+    if (auto loc = _previewPS->getUniformLocation("u_time"))
+        _previewPS->setUniform(loc, &_animTime, sizeof(float));
+    if (auto loc = _previewPS->getUniformLocation("u_tintColor"))
+        _previewPS->setUniform(loc, &_previewColor, sizeof(ax::Color4F));
 }
 
 // Контур строится из тех же вершин, что и видимая грань террейна.
 // Каждый отрезок разворачивается шейдером в экранную полоску после анимации.
 ax::Mesh* VoxelTargetVisuals::createFaceHighlightMesh(const VoxelHit& hit)
 {
-    if (!_highlightPS || hit.normal == Vec3::ZERO)
+    if (hit.normal == Vec3::ZERO)
         return nullptr;
 
+    // Отступ от грани вдоль нормали: заливка не должна z-fight'ить с террейном.
+    constexpr float kPushOut = 0.01f;
+    const int nx = static_cast<int>(hit.normal.x), ny = static_cast<int>(hit.normal.y),
+              nz = static_cast<int>(hit.normal.z);
+
     std::vector<voronoi::Vertex> face;
-    ax::IndexArray faceIndices(ax::backend::IndexFormat::U_INT);
+    ax::IndexArray indices(ax::backend::IndexFormat::U_INT);
     if (_mgr->isVoronoiTerrain())
     {
         const ChunkKey chunk = ChunkManager::worldToChunk(Vec3{hit.bx + 0.5f, hit.by + 0.5f, hit.bz + 0.5f});
@@ -406,33 +395,20 @@ ax::Mesh* VoxelTargetVisuals::createFaceHighlightMesh(const VoxelHit& hit)
                 return BLOCK_AIR;
             return _mgr->getBlockAtWorldPos(p);
         };
-        if (!voronoi::buildBlockFace(_mgr->getBiomeConfig(), blockAt, hit.bx, hit.by, hit.bz,
-                                     static_cast<int>(hit.normal.x), static_cast<int>(hit.normal.y),
-                                     static_cast<int>(hit.normal.z), 0.0f, 1.0f, face, faceIndices))
+        if (!voronoi::buildBlockFace(_mgr->getBiomeConfig(), blockAt, hit.bx, hit.by, hit.bz, nx, ny, nz,
+                                     kPushOut, 1.0f, face, indices))
             return nullptr;
     }
     else
     {
-        // Ортогональная грань имеет четыре угла в мировых координатах.
-        const int nx = static_cast<int>(hit.normal.x), ny = static_cast<int>(hit.normal.y),
-                  nz = static_cast<int>(hit.normal.z);
-        static constexpr int corners[6][4][3] = {
-            {{1,0,0},{1,1,0},{1,1,1},{1,0,1}}, {{0,0,1},{0,1,1},{0,1,0},{0,0,0}},
-            {{0,1,0},{0,1,1},{1,1,1},{1,1,0}}, {{0,0,0},{1,0,0},{1,0,1},{0,0,1}},
-            {{1,0,1},{1,1,1},{0,1,1},{0,0,1}}, {{0,0,0},{0,1,0},{1,1,0},{1,0,0}}};
-        const int f = nx > 0 ? 0 : nx < 0 ? 1 : ny > 0 ? 2 : ny < 0 ? 3 : nz > 0 ? 4 : 5;
-        for (const auto& c : corners[f])
-            face.push_back({hit.bx + float(c[0]), hit.by + float(c[1]), hit.bz + float(c[2]),
-                            0, 0, 0, 0, 0, 0, 0, 1, 0, 0});
+        // Сеточная грань: 4 угла + 2 треугольника заливки.
+        if (!voronoi::buildCubeFace(hit.bx, hit.by, hit.bz, nx, ny, nz, kPushOut, face, indices))
+            return nullptr;
     }
-    if (face.size() < 3)
+    if (face.size() < 3 || indices.empty())
         return nullptr;
-
-    std::vector<voronoi::Vertex> ribbon;
-    ax::IndexArray indices(ax::backend::IndexFormat::U_INT);
-    if (!voronoi::buildFaceTrace(face, ribbon, indices))
-        return nullptr;
-    return voronoi::createMesh(ribbon, indices, _terrainAtlas);
+    // Текстура не нужна: материал — встроенный UNLIT_NOTEX (цвет из ноды).
+    return voronoi::createMesh(face, indices, nullptr);
 }
 
 // ============================================================================
@@ -513,6 +489,35 @@ ax::Mesh* VoxelTargetVisuals::createPlacePreviewMesh(const VoxelHit& hit)
 
 void VoxelTargetVisuals::updateFaceHighlight(const VoxelHit& hit)
 {
+    // Цвет заливки — по типу блока под прицелом. Ставим каждый кадр: это два сеттера
+    // ноды, без пересборки меша и без шейдеров (в Mesh::draw цвет уходит в u_color).
+    ax::Color4F color{1.0f, 1.0f, 1.0f, 0.35f};
+    switch (hit.blockId)
+    {
+    case BLOCK_GRASS:
+        color = {0.35f, 1.00f, 0.35f, 0.35f};
+        break;
+    case BLOCK_SNOW:
+        color = {0.75f, 0.90f, 1.00f, 0.45f};
+        break;
+    case BLOCK_STONE:
+        color = {0.85f, 0.90f, 1.00f, 0.35f};
+        break;
+    case BLOCK_DIRT:
+        color = {1.00f, 0.70f, 0.35f, 0.35f};
+        break;
+    default:
+        break;
+    }
+    _faceColor = color;
+    if (_faceHighlightRenderer)
+    {
+        _faceHighlightRenderer->setColor(ax::Color3B(static_cast<uint8_t>(color.r * 255),
+                                                     static_cast<uint8_t>(color.g * 255),
+                                                     static_cast<uint8_t>(color.b * 255)));
+        _faceHighlightRenderer->setOpacity(static_cast<uint8_t>(color.a * 255));
+    }
+
     // Проверка кэша: если координаты блока и нормаль грани совпадают с прошлым кадром,
     // геометрия не изменилась → пропускаем аллокацию меша и обновление рендерера.
     bool sameBlock = _lastFaceHighlightHit.bx == hit.bx && _lastFaceHighlightHit.by == hit.by &&
@@ -532,11 +537,6 @@ void VoxelTargetVisuals::updateFaceHighlight(const VoxelHit& hit)
         // Если вызвать setMaterial() до addMesh(), массив _meshes пуст и вызов будет no-op.
         if (_highlightMaterial)
             _faceHighlightRenderer->setMaterial(_highlightMaterial);
-        // Шейдер прицела поверх материала (render-state сохраняется, как у чанков).
-        // Только для воронои-меша: у сеточного квада (ChunkVertex) нет атрибутов
-        // a_texCoord1/2 — он остаётся на встроенном UNLIT.
-        if (_highlightPS)
-            _faceHighlightRenderer->setProgramState(_highlightPS);
 
         _faceHighlightRenderer->setVisible(true);  // Показываем ноду
 
@@ -626,7 +626,5 @@ VoxelTargetVisuals::~VoxelTargetVisuals()
     // Кэшированные материалы требуют явного release() при уничтожении ноды.
     AX_SAFE_RELEASE_NULL(_highlightMaterial);
     AX_SAFE_RELEASE_NULL(_previewMaterial);
-    // ProgramState шейдера прицела — тоже retain'ились в init()
-    AX_SAFE_RELEASE_NULL(_highlightPS);
     AX_SAFE_RELEASE_NULL(_previewPS);
 }
